@@ -17,11 +17,16 @@ User-facing docs: `docs/index.html`, written in STE100 style. Update it when fla
 # Scanner (uv installs deps from the script header; first GLM run downloads ~2 GB)
 ./screenshots_to_json.py ~/Pictures --since 2026-09-01            # GLM-OCR, writes ./screenshots.json
 ./screenshots_to_json.py ~/Pictures --ocr vision -o out.json     # Apple Vision, ~25x faster
+SHOTSIFT_OCR_URL=http://HOST:8001 SHOTSIFT_OCR_MODEL=qwen3.6 ./screenshots_to_json.py ~/Pictures --ocr remote  # vLLM server, most accurate (docs 7.1)
 
 # Python tests / one test / types (pyright needs mlx-vlm installed to resolve imports)
 uv run --with pillow --with ocrmac python -m unittest test_screenshots_to_json -v
 uv run --with pillow --with ocrmac python -m unittest test_screenshots_to_json.Main.test_interrupted_run_keeps_previous_output
 uv run --with pillow --with ocrmac --with mlx-vlm --with pyright pyright screenshots_to_json.py
+
+# OCR model comparison (run inside eval/; docs section 7.1). Synthetic images only, never personal screenshots.
+python3 score.py                # re-score saved outputs in results/
+python3 run.py "vlm:MODEL@http://HOST:8001"   # any OpenAI-compatible server; serve.sh starts vLLM on a GPU box
 
 # Rust (run inside review/)
 cargo test                      # one test: cargo test local_id
@@ -40,7 +45,7 @@ cargo install --path .          # the Shotsift.app launcher runs ~/.cargo/bin/sh
   - Delete only through `PHAssetChangeRequest::deleteAssets`. Never remove files inside the library, because that corrupts it and iCloud never sees the change.
   - Photos already in Recently Deleted still have files on disk, so a scan still picks them up.
 - **Scanner safety**: a missing folder exits before any write. An interrupted run writes `<out>.partial.json` so the previous output is never overwritten. The default `-o` is resolved next to the script, not the current folder.
-- **OCR**: `ocr(path, engine)`. GLM-OCR (`mlx-community/GLM-OCR-bf16`) is imported lazily and loaded once via `functools.cache`. Tests mock `ocr` and `clairic`, so no model or network is needed.
+- **OCR**: `ocr(path, engine)`. GLM-OCR (`mlx-community/GLM-OCR-bf16`) is imported lazily and loaded once via `functools.cache`. `remote` (`remote_ocr`) posts to any OpenAI-compatible server from `SHOTSIFT_OCR_URL`/`SHOTSIFT_OCR_MODEL`; never hard-code a host, the repo is public. Tests mock `ocr`, `clairic` and `urlopen`, so no model or network is needed.
 - **TUI loop**: it renders and decodes images only when no input is queued (`event::poll(ZERO)`), so held keys skip intermediate images. `select()` is cheap; `load_image()` does the decode.
 - **Look**: the Catppuccin Mocha palette is constants in `main.rs`. Every background is painted explicitly so Ghostty's `background-opacity-cells` turns the panels into glass. Use `card()` for all panels and dialogs.
 

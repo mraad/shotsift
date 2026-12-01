@@ -65,6 +65,27 @@ class Main(unittest.TestCase):
              self.assertRaises(SystemExit):
             s2j.main()
 
+    def test_remote_without_env_exits_early(self):
+        with mock.patch.dict("os.environ", {"SHOTSIFT_OCR_URL": "http://h:1"}, clear=True), \
+             mock.patch.object(sys, "argv", ["x", ".", "--ocr", "remote"]), \
+             self.assertRaises(SystemExit):
+            s2j.main()
+
+    def test_remote_ocr_request(self):
+        p = Path(tempfile.mkdtemp()) / "shot.png"
+        Image.new("RGB", (8, 8)).save(p)
+        reply = mock.MagicMock()
+        reply.__enter__.return_value = reply
+        reply.read.return_value = json.dumps({"choices": [{"message": {"content": " Hello\n"}}]}).encode()
+        env = {"SHOTSIFT_OCR_URL": "http://gpu:8001/", "SHOTSIFT_OCR_MODEL": "qwen3.6"}
+        with mock.patch.dict("os.environ", env), \
+             mock.patch.object(s2j.urllib.request, "urlopen", return_value=reply) as urlopen:
+            self.assertEqual(s2j.ocr(p, "remote"), "Hello")
+        req = urlopen.call_args.args[0]
+        self.assertEqual(req.full_url, "http://gpu:8001/v1/chat/completions")
+        body = json.loads(req.data)
+        self.assertEqual(body["model"], "qwen3.6")
+        self.assertTrue(body["messages"][0]["content"][0]["image_url"]["url"].startswith("data:image/png;base64,"))
 
     def test_interrupted_run_keeps_previous_output(self):
         d = Path(tempfile.mkdtemp())

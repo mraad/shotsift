@@ -70,13 +70,26 @@ faster but worse at reading stylised text:
 ./screenshots_to_json.py ~/Pictures --ocr vision
 ```
 
+How do these engines compare with larger models? On 10 synthetic test screenshots, GLM-OCR scored
+0.948 word F1 and Apple Vision 0.921. Qwen3.6-35B-A3B on a DGX Spark scored 0.986 at 1.3 s per image.
+GLM-OCR also wrote an Arabic sentence that was not in the image. The full comparison of 11 models is in
+section 7.1 of [`docs/index.html`](docs/index.html#ocr-comparison), and you can re-run it from `eval/`.
+
+To use such a model, serve it with vLLM on a GPU machine (`eval/serve.sh` shows how) and point the
+scanner at it:
+
+```sh
+SHOTSIFT_OCR_URL=http://gpu-host:8001 SHOTSIFT_OCR_MODEL=qwen3.6 \
+  ./screenshots_to_json.py ~/Pictures --ocr remote
+```
+
 ## Scanner options
 
 | Option | What it does |
 | --- | --- |
 | `folder` | The folder to scan, for example `~/Pictures`. |
 | `--since YYYY-MM-DD` | Only scan images taken on or after this date. |
-| `--ocr glm` / `--ocr vision` | Choose the OCR engine. The default is `glm`. |
+| `--ocr glm` / `vision` / `remote` | Choose the OCR engine. The default is `glm`. `remote` uses a vision model on a server you run (set `SHOTSIFT_OCR_URL` and `SHOTSIFT_OCR_MODEL`). |
 | `-o FILE` | Where to write the JSON. The default is `screenshots.json` next to the script. |
 | `--clairic` | Experimental: also pull typed fields out of each screenshot with Cloudflare's model (see [Privacy](#privacy)). |
 
@@ -125,7 +138,10 @@ Each entry looks like this:
 
 ## Privacy
 
-Without `--clairic`, **nothing leaves your Mac**: detection and OCR both run locally.
+Without `--clairic` or `--ocr remote`, **nothing leaves your Mac**: detection and OCR both run locally.
+
+With `--ocr remote`, each screenshot goes to the vision server named in `SHOTSIFT_OCR_URL`. That is a
+machine you run, but the images travel over your network (plain HTTP for an `http://` address).
 
 With `--clairic`, each screenshot is sent to Cloudflare Workers AI
 ([Clairic](https://blog.cloudflare.com/clairic-extraction-model)) to pull out typed fields. This needs
