@@ -12,12 +12,14 @@ model = AutoModel.from_pretrained(MODEL, trust_remote_code=True, dtype=torch.bfl
 proc = AutoProcessor.from_pretrained(MODEL, trust_remote_code=True)
 gen = GenerationConfig.from_pretrained(MODEL)
 gen.max_new_tokens = 8192
+# strip only the model's own control tokens (<x_..>, <class_..>, ...), never literal tags in the screenshot
+CONTROL = re.compile("|".join(map(re.escape, sorted(proc.tokenizer.get_added_vocab(), key=len, reverse=True))))
 
 def ocr(p):
     inputs = proc(images=[Image.open(p).convert("RGB")], text=TASK, return_tensors="pt", add_special_tokens=False).to("cuda")
     with torch.inference_mode():
         out = model.generate(**inputs, generation_config=gen)
-    return re.sub(r"<[^>]+>", "", proc.batch_decode(out, skip_special_tokens=False)[0]).strip()
+    return CONTROL.sub("", proc.batch_decode(out, skip_special_tokens=False)[0]).strip()
 
 imgs, out = sorted(Path(sys.argv[1]).glob("*.png")), Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)

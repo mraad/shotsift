@@ -95,7 +95,10 @@ def remote_ocr(path: Path) -> str:
                                  json.dumps(body).encode(), {"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=300) as r:
-            return json.load(r)["choices"][0]["message"]["content"].strip()
+            choice = json.load(r)["choices"][0]
+        if choice.get("finish_reason") == "length":  # a cut-off prefix must not pass as the full text
+            raise RuntimeError("OCR output cut off at max_tokens (4096)")
+        return choice["message"]["content"].strip()
     except urllib.error.HTTPError as e:  # keep the server's explanation
         raise RuntimeError(f"HTTP {e.code}: {e.read().decode(errors='replace')[:500]}") from e
 

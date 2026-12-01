@@ -86,6 +86,11 @@ class Main(unittest.TestCase):
         body = json.loads(req.data)
         self.assertEqual(body["model"], "qwen3.6")
         self.assertTrue(body["messages"][0]["content"][0]["image_url"]["url"].startswith("data:image/png;base64,"))
+        reply.read.return_value = json.dumps({"choices": [{"finish_reason": "length", "message": {"content": "Hel"}}]}).encode()
+        with mock.patch.dict("os.environ", env), \
+             mock.patch.object(s2j.urllib.request, "urlopen", return_value=reply), \
+             self.assertRaisesRegex(RuntimeError, "cut off"):
+            s2j.ocr(p, "remote")
 
     def test_interrupted_run_keeps_previous_output(self):
         d = Path(tempfile.mkdtemp())

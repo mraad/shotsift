@@ -20,11 +20,13 @@ def vlm(path):
     return re.sub(os.environ.get("STRIP", "(?!)"), "", out).strip()
 if eng.startswith("vlm:"):
     f = vlm
-else:
+elif eng in ("glm", "vision"):
     from screenshots_to_json import ocr
     f = lambda p: ocr(p, eng)
-out = Path("results") / eng.split("@")[0].replace("/", "_").replace(":", "_"); out.mkdir(parents=True, exist_ok=True)
+else:  # ocr() falls back to Vision for unknown names, which would mislabel the results
+    sys.exit(f"unknown engine {eng!r}: use glm, vision or vlm:<model>@<base_url>")
 imgs = sorted(Path("img").glob("*.png")); f(imgs[0])  # warm-up (model load) not timed
+out = Path("results") / eng.split("@")[0].replace("/", "_").replace(":", "_"); out.mkdir(parents=True, exist_ok=True)
 t = time.time()
 for p in imgs:
     (out / f"{p.stem}.txt").write_text(f(p))

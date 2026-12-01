@@ -253,7 +253,7 @@ export CLOUDFLARE_AUTH_TOKEN=...
 <p>Review app, measured on 40 screenshots of 1170 × 2532 px: one image change uses about 24 ms of CPU. This is 14 ms decode, 2 ms protocol setup, and 7 ms first render.</p>
 
 <h3 id="ocr-comparison">7.1 OCR model comparison</h3>
-<p>This test compares the two scanner engines with nine other models. The test ran on 2026-12-01. The scanner does not use the nine other models yet.</p>
+<p>This test compares the two scanner engines with nine other models. The test ran on 2026-12-01. The scanner can use any of the nine other models that a server such as vLLM serves, through <code>--ocr remote</code> (section 5).</p>
 <h4>Test method</h4>
 <ul>
   <li>The test set is 10 synthetic screenshots in <code>eval/</code>. Headless Chrome made them from HTML pages, so the correct text is known. No personal screenshots were used.</li>
