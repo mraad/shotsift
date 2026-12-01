@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>shotsift documentation</title>
+<style>
+  :root { color-scheme: light dark; --fg:#1e1e2e; --bg:#ffffff; --muted:#5c5f77; --line:#ccd0da; --code:#eff1f5; --warn:#d20f39; --caut:#df8e1d; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#cdd6f4; --bg:#1e1e2e; --muted:#a6adc8; --line:#45475a; --code:#181825; --warn:#f38ba8; --caut:#f9e2af; } }
+  body { max-width: 900px; margin: 2rem auto; padding: 0 1rem; font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--fg); background: var(--bg); }
+  h1, h2, h3 { line-height: 1.25; } h2 { margin-top: 2.2rem; border-bottom: 1px solid var(--line); padding-bottom: .3rem; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
+  code { background: var(--code); padding: .1em .3em; border-radius: 3px; }
+  pre { background: var(--code); padding: .8rem 1rem; overflow-x: auto; border-radius: 6px; } pre code { padding: 0; background: none; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; } th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+  th { background: var(--code); }
+  .warning, .caution { border-left: 4px solid; padding: .5rem .8rem; background: var(--code); }
+  .warning { border-color: var(--warn); } .caution { border-color: var(--caut); }
+  .warning::before { content: "WARNING: "; font-weight: 700; color: var(--warn); }
+  .caution::before { content: "CAUTION: "; font-weight: 700; color: var(--caut); }
+  figure { margin: 1.2rem 0; } figcaption { color: var(--muted); font-size: .9em; }
+  .meta { color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>shotsift</h1>
+<p class="meta">Last updated: 2026-12-01</p>
+
+<nav>
+<ol>
+  <li><a href="#overview">Overview</a></li>
+  <li><a href="#architecture">Architecture</a></li>
+  <li><a href="#requirements">Requirements</a></li>
+  <li><a href="#installation">Installation</a></li>
+  <li><a href="#configuration">Configuration</a></li>
+  <li><a href="#usage">Usage</a></li>
+  <li><a href="#results">Results</a></li>
+  <li><a href="#troubleshooting">Troubleshooting</a></li>
+  <li><a href="#limitations">Limitations and next steps</a></li>
+  <li><a href="#reference">Reference</a></li>
+</ol>
+</nav>
+
+<h2 id="overview">1. Overview</h2>
+<p>shotsift finds the screenshots in a macOS photo folder. It reads the text in each screenshot on the Mac. It writes all results to one JSON file.</p>
+<p>A terminal review app shows the JSON. It shows each screenshot, its image, and its text. It can move screenshots that you do not need to the <em>Recently Deleted</em> album of Photos. This frees iCloud storage after the album is emptied.</p>
+<p>The project has two parts:</p>
+<ul>
+  <li><code>screenshots_to_json.py</code>: the scanner. It detects screenshots, runs OCR, and writes the JSON. OCR (optical character recognition) converts the text in an image into characters.</li>
+  <li><code>review/</code>: the review app, a Rust TUI. A TUI (text user interface) is an application that runs inside a terminal window.</li>
+</ul>
+<p>By default, no data leaves the Mac. Only the optional <code>--clairic</code> setting sends images to a remote service.</p>
+<p>shotsift is not affiliated with Cloudflare. "Clairic" refers only to the Cloudflare API that the <code>--clairic</code> setting uses.</p>
+
+<h2 id="architecture">2. Architecture</h2>
+<figure>
+  <img src="images/architecture.svg" width="700" style="max-width:100%;height:auto" alt="Data flow: photo folder to screenshot detection, then OCR, optional Clairic fields, the JSON file, then the review app, which queries and deletes through PhotoKit.">
+  <figcaption>Figure 1. Data flow. Dashed boxes are optional or external. The review app never writes the JSON file.</figcaption>
+</figure>
+
+<h3 id="arch-detect">2.1 Screenshot detection</h3>
+<p>The scanner examines each image with the extensions <code>.png</code>, <code>.jpg</code>, <code>.jpeg</code>, <code>.webp</code>, <code>.tif</code>, and <code>.tiff</code>. It does not use an AI model for detection. It uses these metadata rules, in this order:</p>
+<table>
+  <tr><th>Order</th><th>Rule</th><th>Result</th><th><code>detected_by</code> value</th></tr>
+  <tr><td>1</td><td>The filename contains "screenshot" or "screen shot".</td><td>Screenshot</td><td><code>filename</code></td></tr>
+  <tr><td>2</td><td>The EXIF UserComment tag contains "Screenshot". iOS writes this tag.</td><td>Screenshot</td><td><code>exif-usercomment</code></td></tr>
+  <tr><td>3</td><td>The EXIF Make or Model tag has a value (camera data).</td><td>Photo</td><td><code>camera-exif</code></td></tr>
+  <tr><td>4</td><td>The format is PNG or WebP and there is no camera data.</td><td>Screenshot</td><td><code>lossless-no-camera</code></td></tr>
+  <tr><td>5</td><td>No rule above applies.</td><td>Photo</td><td><code>default-photo</code></td></tr>
+</table>
+<p>EXIF is the metadata block that cameras and phones write into an image file.</p>
+<p>HEIC files are not examined. On an iPhone, HEIC files are camera photos. iPhone screenshots are PNG files.</p>
+<p>In an Apple Photos library, the scanner examines only the <code>originals/</code> folder. The other folders contain thumbnails and derived copies.</p>
+
+<h3 id="arch-ocr">2.2 OCR engines</h3>
+<table>
+  <tr><th>Engine</th><th>Setting</th><th>Type</th><th>Runs on</th></tr>
+  <tr><td>GLM-OCR (default)</td><td><code>--ocr glm</code></td><td>Vision-language model, 0.9B parameters, MIT license. Model: <code>mlx-community/GLM-OCR-bf16</code>.</td><td>Apple GPU, through MLX (Apple's machine-learning framework) and <code>mlx-vlm</code>.</td></tr>
+  <tr><td>Apple Vision</td><td><code>--ocr vision</code></td><td>macOS built-in text recognition, through the <code>ocrmac</code> package.</td><td>macOS frameworks.</td></tr>
+</table>
+<p>The scanner loads the GLM-OCR model one time for each run. It limits the model output to 4096 tokens for each image.</p>
+
+<h3 id="arch-clairic">2.3 Cloudflare Clairic (optional)</h3>
+<p>Clairic is an extraction model on Cloudflare Workers AI. With <code>--clairic</code>, the scanner sends each screenshot and its OCR text to Clairic. Clairic returns these typed fields:</p>
+<table>
+  <tr><th>Field</th><th>Type</th><th>Instruction sent</th></tr>
+  <tr><td><code>app</code></td><td>text</td><td>App or website shown in the screenshot</td></tr>
+  <tr><td><code>title</code></td><td>text</td><td>Main heading or subject</td></tr>
+  <tr><td><code>urls</code></td><td>list of text</td><td>URLs visible</td></tr>
+  <tr><td><code>dates</code></td><td>list of date</td><td>Dates visible</td></tr>
+  <tr><td><code>amounts</code></td><td>list of number</td><td>Money amounts visible</td></tr>
+</table>
+<p>The scanner skips Clairic for images larger than 4 MiB and for formats other than PNG, JPEG, and WebP. The HTTP timeout is 60 s.</p>
+
+<h3 id="arch-review">2.4 Review app</h3>
+<p>The review app reads the JSON file. It never writes it. At start, it asks PhotoKit (the Apple Photos framework) about all screenshots in one query. It then shows if each screenshot is still in Photos.</p>
+<p>The app decodes an image only when no key press is waiting. If you hold a navigation key, the app decodes only the image where you stop.</p>
+<figure>
+  <img src="images/ui-layout.svg" width="700" style="max-width:100%;height:auto" alt="Layout of the review app: header with position and status labels, screenshot list on the left, image preview in the middle, OCR text on the right, key hints at the bottom.">
+  <figcaption>Figure 2. Review app layout (schematic). Left: screenshot list. Middle: image preview. Right: OCR text. A crossed-out item is in Recently Deleted.</figcaption>
+</figure>
+
+<h2 id="requirements">3. Requirements</h2>
+<table>
+  <tr><th>Item</th><th>Requirement</th><th>Version used for this document</th></tr>
+  <tr><td>Operating system</td><td>macOS. The OCR engines and PhotoKit are macOS only.</td><td>macOS 27.2.1</td></tr>
+  <tr><td>Hardware</td><td>Apple Silicon for GLM-OCR (MLX).</td><td>Apple M4 Max, 128 GB</td></tr>
+  <tr><td>Disk</td><td>About 2 GB for the GLM-OCR model, downloaded on first use.</td><td>-</td></tr>
+  <tr><td>uv</td><td>Runs the scanner and installs its Python packages.</td><td>0.13.10</td></tr>
+  <tr><td>Python</td><td>3.11 or later (installed by uv if necessary).</td><td>-</td></tr>
+  <tr><td>Python packages</td><td><code>pillow&gt;=10</code>, <code>ocrmac&gt;=1.0</code>, <code>mlx-vlm&gt;=0.8</code>. uv installs them from the script header.</td><td>pillow 13.0.0, ocrmac 1.0.1, mlx-vlm 0.8.1</td></tr>
+  <tr><td>Rust</td><td>Toolchain with Rust 2024 edition support, for the review app.</td><td>cargo 1.97.1</td></tr>
+  <tr><td>Terminal</td><td>Ghostty for the frosted-glass window. Ghostty, kitty, iTerm2, or WezTerm for full-resolution images.</td><td>Ghostty 1.4.0</td></tr>
+  <tr><td>Glass effect</td><td>macOS 26 or later (<code>macos-glass-regular</code> blur).</td><td>-</td></tr>
+</table>
+
+<h2 id="installation">4. Installation</h2>
+<h3>4.1 Get the code</h3>
+<ol>
+  <li>Clone the repository.</li>
+  <li>Open a terminal in the repository folder.</li>
+</ol>
+<h3>4.2 Scanner</h3>
+<p>The scanner needs no separate installation step. uv reads the dependency list in the script header.</p>
+<ol>
+  <li>Run <code>./screenshots_to_json.py --help</code>.</li>
+</ol>
+<p>The help text shows the options <code>-o</code>, <code>--since</code>, <code>--ocr</code>, and <code>--clairic</code>.</p>
+<h3>4.3 Review app</h3>
+<ol>
+  <li>Go to the <code>review</code> folder: <code>cd review</code>.</li>
+  <li>Install the binary: <code>cargo install --path .</code>.</li>
+</ol>
+<p>The binary <code>shotsift</code> is now in <code>~/.cargo/bin</code>.</p>
+<h3>4.4 Desktop launcher (optional)</h3>
+<p>The launcher opens the review app with a double-click or from Spotlight.</p>
+<ol>
+  <li>Replace <code>/path/to/shotsift</code> in the command below with the path of your clone.</li>
+  <li>Run the command.</li>
+</ol>
+<pre><code>osacompile -o ~/Applications/Shotsift.app -e 'do shell script "/path/to/shotsift/review/launch.sh"'</code></pre>
+<p>To open a JSON file other than <code>screenshots.json</code>, add its path after <code>launch.sh</code> in the command.</p>
+
+<h2 id="configuration">5. Configuration</h2>
+<h3>5.1 Scanner options</h3>
+<table>
+  <tr><th>Name</th><th>Type</th><th>Default</th><th>Effect</th></tr>
+  <tr><td><code>folder</code></td><td>path (required)</td><td>-</td><td>Folder to scan. The scanner examines all subfolders. If the folder does not exist, the scanner stops and writes no file.</td></tr>
+  <tr><td><code>-o</code>, <code>--out</code></td><td>path</td><td><code>screenshots.json</code> in the project folder</td><td>Output JSON file. The default does not depend on the current folder.</td></tr>
+  <tr><td><code>--since</code></td><td>date, <code>YYYY-MM-DD</code></td><td>none</td><td>Examine only images taken on or after this date. The scanner uses the EXIF DateTimeOriginal tag. If the tag is missing, it uses the file modification date.</td></tr>
+  <tr><td><code>--ocr</code></td><td><code>glm</code> or <code>vision</code></td><td><code>glm</code></td><td>OCR engine. See <a href="#arch-ocr">2.2</a>.</td></tr>
+  <tr><td><code>--clairic</code></td><td>flag</td><td>off</td><td>Add typed fields through Cloudflare Clairic. See <a href="#arch-clairic">2.3</a>.</td></tr>
+</table>
+<h3>5.2 Environment variables</h3>
+<table>
+  <tr><th>Name</th><th>Required</th><th>Effect</th></tr>
+  <tr><td><code>CLOUDFLARE_ACCOUNT_ID</code></td><td>With <code>--clairic</code></td><td>Cloudflare account that runs Clairic.</td></tr>
+  <tr><td><code>CLOUDFLARE_AUTH_TOKEN</code></td><td>With <code>--clairic</code></td><td>API token with Workers AI permission. The scanner sends it as a Bearer token.</td></tr>
+</table>
+<p>If <code>--clairic</code> is set and a variable is missing, the scanner stops before it scans.</p>
+<h3>5.3 Launcher settings</h3>
+<p><code>review/launch.sh</code> opens a new Ghostty window with these settings. They apply only to that window. The global Ghostty configuration does not change.</p>
+<table>
+  <tr><th>Ghostty setting</th><th>Value</th><th>Effect</th></tr>
+  <tr><td><code>background-opacity</code></td><td>0.72</td><td>Window transparency.</td></tr>
+  <tr><td><code>background-blur</code></td><td><code>macos-glass-regular</code></td><td>Native macOS glass blur.</td></tr>
+  <tr><td><code>background-opacity-cells</code></td><td>true</td><td>Panels are also translucent.</td></tr>
+  <tr><td><code>theme</code></td><td>Catppuccin Mocha</td><td>Matches the colors of the app.</td></tr>
+  <tr><td><code>window-width</code>, <code>window-height</code></td><td>210, 58 (cells)</td><td>Window size.</td></tr>
+</table>
+
+<h2 id="usage">6. Usage</h2>
+<h3>6.1 Scan a folder</h3>
+<ol>
+  <li>Run the scanner on the folder:
+<pre><code>./screenshots_to_json.py ~/Pictures --since 2026-09-01</code></pre></li>
+  <li>Wait for the run to complete. The scanner shows one line for each screenshot.</li>
+</ol>
+<p>The last line shows the counts and the output file:</p>
+<pre><code>53 screenshots, 0 errors, 51 photos skipped -&gt; .../screenshots.json</code></pre>
+<p class="caution">The first GLM-OCR run downloads about 2 GB. Make sure that the Mac has a network connection for this run.</p>
+<p>For a fast scan of a large folder, use Apple Vision:</p>
+<pre><code>./screenshots_to_json.py ~/Pictures --ocr vision</code></pre>
+<p class="warning">Do not use <code>--clairic</code> with private screenshots unless you accept the upload. It sends each image to Cloudflare.</p>
+<pre><code>export CLOUDFLARE_ACCOUNT_ID=...
+export CLOUDFLARE_AUTH_TOKEN=...
+./screenshots_to_json.py ~/Pictures --since 2026-09-01 --clairic</code></pre>
+<p>If you stop a run with Ctrl-C, the scanner writes the finished part to <code>&lt;out&gt;.partial.json</code>. The previous output file does not change.</p>
+
+<h3>6.2 Output format</h3>
+<p>The JSON file has this structure. The values below are examples.</p>
+<pre><code>{
+  "ocr": "glm",
+  "screenshots": [
+    {
+      "file": "/Users/you/Pictures/Photos Library.photoslibrary/originals/0/&lt;UUID&gt;.png",
+      "detected_by": "exif-usercomment",
+      "text": "First line\nSecond line",
+      "fields": {"app": "...", "title": "...", "urls": [], "dates": [], "amounts": []}
+    }
+  ],
+  "errors": [{"file": "/path/broken.jpg", "error": "cannot identify image file"}],
+  "photos_skipped": 51
+}</code></pre>
+<p>The <code>fields</code> key is present only with <code>--clairic</code>. If Clairic fails, <code>fields</code> contains <code>{"error": "..."}</code> and the OCR text stays.</p>
+
+<h3>6.3 Review the screenshots</h3>
+<ol>
+  <li>Start the app: <code>review/launch.sh path/to/file.json</code>. Or double-click the <strong>Shotsift</strong> launcher.</li>
+  <li>Use the keys in the table below.</li>
+</ol>
+<table>
+  <tr><th>Key</th><th>Action</th></tr>
+  <tr><td>↓ or <code>j</code></td><td>Next screenshot</td></tr>
+  <tr><td>↑ or <code>k</code></td><td>Previous screenshot</td></tr>
+  <tr><td><code>g</code> or Home</td><td>First screenshot</td></tr>
+  <tr><td><code>G</code> or End</td><td>Last screenshot</td></tr>
+  <tr><td>PgDn or Space</td><td>Scroll the text down 10 lines</td></tr>
+  <tr><td>PgUp</td><td>Scroll the text up 10 lines</td></tr>
+  <tr><td><code>o</code></td><td>Open the full image in Preview</td></tr>
+  <tr><td><code>d</code></td><td>Delete the screenshot from Photos (see <a href="#delete">6.4</a>)</td></tr>
+  <tr><td><code>q</code> or Esc</td><td>Quit</td></tr>
+</table>
+<p>The header shows the position, the detection rule, the OCR engine, and the Photos status. The status is <em>in Photos</em> or <em>deleted from Photos</em>.</p>
+
+<h3 id="delete">6.4 Delete a screenshot from Photos</h3>
+<p class="warning">Do not remove files from the <code>.photoslibrary</code> folder with Finder or a shell. This damages the library, and iCloud does not get the change.</p>
+<ol>
+  <li>Select the screenshot.</li>
+  <li>Push <code>d</code>. A dialog opens.</li>
+  <li>Push <code>y</code> to continue. Push any other key to cancel.</li>
+  <li>In the macOS dialog, confirm the deletion.</li>
+</ol>
+<p>The photo moves to Recently Deleted. The list shows the item crossed out. The JSON file does not change, so the OCR text stays available.</p>
+<p>iCloud storage becomes free when Recently Deleted is emptied, or after 30 days. To free it immediately, open Photos, select Recently Deleted, and select Delete All.</p>
+
+<h2 id="results">7. Results</h2>
+<p>These measurements are from one run on 2026-12-01 with 53 iPhone screenshots taken from 2026-09-01. The hardware is in <a href="#requirements">section 3</a>. They are not a benchmark. The results on other libraries can be different.</p>
+<table>
+  <tr><th>Metric</th><th>Apple Vision</th><th>GLM-OCR</th></tr>
+  <tr><td>Total time, 53 screenshots</td><td>14 s</td><td>4 min 20 s</td></tr>
+  <tr><td>Time for each screenshot</td><td>about 0.2 s</td><td>about 5 s</td></tr>
+  <tr><td>Median words for each screenshot</td><td>98</td><td>103</td></tr>
+  <tr><td>"AI" read as "Al"</td><td>42 times</td><td>1 time</td></tr>
+  <tr><td>Errors</td><td>0</td><td>0</td></tr>
+</table>
+<p>On stylized text over photos, Apple Vision gave unreadable output. GLM-OCR read these captions correctly. No hand-checked reference text exists, so the table compares the two engines with each other only.</p>
+<p>Review app, measured on 40 screenshots of 1170 × 2532 px: one image change uses about 24 ms of CPU. This is 14 ms decode, 2 ms protocol setup, and 7 ms first render.</p>
+
+<h2 id="troubleshooting">8. Troubleshooting</h2>
+<table>
+  <tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr>
+  <tr><td><code>error: not a folder: ...</code></td><td>The folder path is wrong.</td><td>Examine the path. Run the scanner again.</td></tr>
+  <tr><td><code>--clairic needs CLOUDFLARE_ACCOUNT_ID, ...</code></td><td>An environment variable is missing.</td><td>Set both variables (<a href="#configuration">5.2</a>).</td></tr>
+  <tr><td>A <code>.partial.json</code> file is in the output folder.</td><td>A run stopped before completion.</td><td>Run the scanner again. The partial file is not used.</td></tr>
+  <tr><td>The first GLM-OCR run is slow.</td><td>The model downloads (about 2 GB).</td><td>Wait. Later runs use the stored model.</td></tr>
+  <tr><td>The image preview is coarse blocks.</td><td>The terminal does not support an image protocol.</td><td>Use Ghostty, kitty, iTerm2, or WezTerm.</td></tr>
+  <tr><td>In tmux, the first key push has no effect.</td><td>The terminal capability query receives the first key.</td><td>Push the key again, or run the app outside tmux.</td></tr>
+  <tr><td>The window has no glass effect.</td><td>The app runs in another terminal, or macOS is older than 26.</td><td>Start the app with <code>review/launch.sh</code> on macOS 26 or later.</td></tr>
+  <tr><td><code>Not deleted: ...</code></td><td>You cancelled the macOS dialog, or Photos access is denied.</td><td>Push <code>d</code> again. If access is denied, allow Ghostty in System Settings, Privacy &amp; Security, Photos.</td></tr>
+  <tr><td><code>Already deleted from Photos.</code></td><td>The photo is in Recently Deleted.</td><td>No action is necessary.</td></tr>
+  <tr><td><code>Only photos inside the Photos library can be deleted here.</code></td><td>The file is not in a Photos library.</td><td>Remove the file with Finder.</td></tr>
+  <tr><td>Deleted screenshots appear in a new scan.</td><td>Their files stay in the library until Recently Deleted is emptied.</td><td>Empty Recently Deleted, then scan again.</td></tr>
+</table>
+
+<h2 id="limitations">9. Limitations and next steps</h2>
+<ul>
+  <li>The detection rules can miss JPEG screenshots that a chat app saved again without metadata.</li>
+  <li>The scanner examines photos that are in Recently Deleted.</li>
+  <li>Photos that are only in iCloud, with no local original, are not on the Mac. The scanner cannot examine them.</li>
+  <li>GLM-OCR does not give text positions or confidence values. Apple Vision gives them, but the scanner does not keep them.</li>
+  <li>The <code>--clairic</code> path is not tested against the live API. The response format is not confirmed.</li>
+  <li>The PhotoKit identifier is made from the file name (<code>&lt;UUID&gt;/L0/001</code>). This format is not documented by Apple.</li>
+  <li>The app colors are fixed for a dark theme.</li>
+</ul>
+
+<h2 id="reference">10. Reference</h2>
+<h3>10.1 Files</h3>
+<table>
+  <tr><th>File</th><th>Content</th></tr>
+  <tr><td><code>screenshots_to_json.py</code></td><td>Scanner: detection, OCR, Clairic call, JSON output. A uv script.</td></tr>
+  <tr><td><code>test_screenshots_to_json.py</code></td><td>Scanner tests (Python <code>unittest</code>).</td></tr>
+  <tr><td><code>review/src/main.rs</code></td><td>Review app: layout, keys, delete dialog.</td></tr>
+  <tr><td><code>review/src/photos.rs</code></td><td>PhotoKit status query and delete.</td></tr>
+  <tr><td><code>review/launch.sh</code></td><td>Opens the app in a frosted-glass Ghostty window.</td></tr>
+  <tr><td><code>review/Cargo.toml</code></td><td>Rust package <code>shotsift</code> and its dependencies.</td></tr>
+  <tr><td><code>LICENSE</code></td><td>MIT license.</td></tr>
+</table>
+<h3>10.2 Tests</h3>
+<pre><code>uv run --with pillow --with ocrmac python -m unittest test_screenshots_to_json -v
+cd review &amp;&amp; cargo test</code></pre>
+<p>The scanner tests cover the detection rules, the capture date, the Photos library filter, error handling, the Clairic failure path, and interrupted runs. The OCR engines are replaced by test doubles. The Rust tests cover JSON parsing, list labels, and the PhotoKit identifier.</p>
+<h3>10.3 External links</h3>
+<ul>
+  <li><a href="https://blog.cloudflare.com/clairic-extraction-model">Cloudflare blog: Clairic extraction model</a></li>
+  <li><a href="https://developers.cloudflare.com/workers-ai/models/clairic/">Cloudflare Workers AI: Clairic model page</a></li>
+  <li><a href="https://huggingface.co/mlx-community/GLM-OCR-bf16">GLM-OCR (MLX build) on Hugging Face</a></li>
+  <li><a href="https://ghostty.org/docs/config/reference">Ghostty configuration reference</a></li>
+</ul>
+</body>
+</html>

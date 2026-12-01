@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 330" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="13">
+  <style>
+    .box{fill:#f4f2fb;stroke:#6c5fa8;stroke-width:1.5}
+    .ext{fill:#eef6f8;stroke:#3a8ea3;stroke-width:1.5;stroke-dasharray:5 3}
+    .t{fill:#1e1e2e}.s{fill:#555a6e;font-size:11px}
+    .a{stroke:#6c7086;stroke-width:1.5;fill:none;marker-end:url(#m)}
+    @media (prefers-color-scheme: dark){
+      .box{fill:#313244;stroke:#cba6f7}.ext{fill:#1e2a30;stroke:#89dceb}
+      .t{fill:#cdd6f4}.s{fill:#a6adc8}.a{stroke:#9ca0b0}}
+  </style>
+  <defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#6c7086"/></marker></defs>
+  <rect class="box" x="10" y="20" width="170" height="60" rx="10"/>
+  <text class="t" x="95" y="45" text-anchor="middle" font-weight="600">Photo folder</text>
+  <text class="s" x="95" y="63" text-anchor="middle">~/Pictures, Photos originals/</text>
+  <rect class="box" x="230" y="20" width="200" height="60" rx="10"/>
+  <text class="t" x="330" y="45" text-anchor="middle" font-weight="600">1. Detect screenshots</text>
+  <text class="s" x="330" y="63" text-anchor="middle">filename, EXIF, format</text>
+  <rect class="box" x="480" y="20" width="270" height="60" rx="10"/>
+  <text class="t" x="615" y="45" text-anchor="middle" font-weight="600">2. OCR (on the Mac)</text>
+  <text class="s" x="615" y="63" text-anchor="middle">GLM-OCR via MLX, or Apple Vision</text>
+  <rect class="ext" x="480" y="120" width="270" height="60" rx="10"/>
+  <text class="t" x="615" y="145" text-anchor="middle" font-weight="600">3. Typed fields (optional)</text>
+  <text class="s" x="615" y="163" text-anchor="middle">Cloudflare Clairic, --clairic only</text>
+  <rect class="box" x="230" y="120" width="200" height="60" rx="10"/>
+  <text class="t" x="330" y="145" text-anchor="middle" font-weight="600">screenshots.json</text>
+  <text class="s" x="330" y="163" text-anchor="middle">file, detected_by, text, fields</text>
+  <rect class="box" x="230" y="240" width="200" height="60" rx="10"/>
+  <text class="t" x="330" y="265" text-anchor="middle" font-weight="600">shotsift review app</text>
+  <text class="s" x="330" y="283" text-anchor="middle">Rust TUI in Ghostty (read-only)</text>
+  <rect class="ext" x="480" y="240" width="270" height="60" rx="10"/>
+  <text class="t" x="615" y="265" text-anchor="middle" font-weight="600">Photos library (PhotoKit)</text>
+  <text class="s" x="615" y="283" text-anchor="middle">status lookup; delete to Recently Deleted</text>
+  <path class="a" d="M180,50H226"/>
+  <path class="a" d="M430,50H476"/>
+  <path class="a" d="M615,80V116"/>
+  <path class="a" d="M480,150H434"/>
+  <path class="a" d="M540,80C540,100 420,110 400,118"/>
+  <path class="a" d="M330,180V236"/>
+  <path class="a" d="M430,270H476"/>
+  <text class="s" x="20" y="150">screenshots_to_json.py</text>
+  <text class="s" x="20" y="166">steps 1 to 3, writes the JSON</text>
+  <text class="s" x="20" y="270">review/ (Rust)</text>
+  <text class="s" x="20" y="286">never writes the JSON</text>
+</svg>
