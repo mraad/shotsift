@@ -3,13 +3,13 @@
 
 mod photos;
 
-use std::{error::Error, fs, path::Path, process::Command};
+use std::{error::Error, fs, path::Path, process::Command, time::Duration};
 
 use image::ImageReader;
 use ratatui::{
     Frame,
     crossterm::event::{self, Event, KeyCode, KeyEventKind},
-    layout::{Constraint, Flex, Layout, Margin, Rect, Size},
+    layout::{Constraint, Layout, Margin, Size},
     style::{Color, Style, Stylize},
     text::{Line, Span},
     widgets::{Block, BorderType, Clear, List, ListState, Padding, Paragraph, Scrollbar, ScrollbarState, Wrap},
@@ -45,6 +45,9 @@ struct Shot {
     #[serde(default)]
     text: String,
     fields: Option<serde_json::Value>, // only present with --clairic
+    /// Some(true) in Photos, Some(false) deleted, None not a Photos-library file. Filled at startup.
+    #[serde(skip)]
+    in_photos: Option<bool>,
 }
 
 /// List label: first OCR line with 3+ letters, skipping clocks ("3:02") and icon debris ("<", "·DUU").
@@ -54,13 +57,13 @@ fn label(s: &Shot) -> String {
     line.chars().take(60).collect()
 }
 
-/// Frosted card: tinted glass, soft rounded rim (accent when focused), roomy padding.
-fn card<'a>(title: &'a str, focused: bool) -> Block<'a> {
+/// Frosted card: tinted glass, soft rounded rim (in `accent` when given), roomy padding.
+fn card(title: &str, accent: Option<Color>) -> Block<'_> {
     Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(if focused { ACCENT } else { RIM }).bg(CARD))
+        .border_style(Style::new().fg(accent.unwrap_or(RIM)).bg(CARD))
         .style(Style::new().bg(CARD).fg(TEXT))
-        .title(Line::from(format!(" {title} ")).fg(if focused { ACCENT } else { MUTED }).bold())
+        .title(Line::from(format!(" {title} ")).fg(accent.unwrap_or(MUTED)).bold())
         .padding(Padding::new(2, 2, 1, 0))
 }
 
@@ -75,8 +78,8 @@ struct App {
     scroll: u16,
     picker: Picker,
     image: Result<StatefulProtocol, String>,
-    /// Per screenshot: Some(true) in Photos, Some(false) deleted, None not a Photos-library file.
-    library: Vec<Option<bool>>,
+    /// Index the decoded `image` belongs to; decoding is deferred until input goes idle.
+    image_for: Option<usize>,
     confirm_delete: bool,
     status: Option<(String, Color)>,
 }
@@ -85,6 +88,14 @@ impl App {
     fn select(&mut self, i: usize) {
         self.list.select(Some(i));
         self.scroll = 0;
+    }
+
+    fn load_image(&mut self) {
+        let i = self.current();
+        if self.image_for == Some(i) {
+            return;
+        }
+        self.image_for = Some(i);
         self.image = ImageReader::open(&self.shots[i].file)
             .map_err(|e| e.to_string())
             .and_then(|r| r.with_guessed_format().map_err(|e| e.to_string()))
@@ -102,7 +113,7 @@ impl App {
         let i = self.current();
         self.status = Some(match photos::delete(&self.shots[i].file) {
             Ok(()) => {
-                self.library[i] = Some(false);
+                self.shots[i].in_photos = Some(false);
                 ("Moved to Recently Deleted in Photos. The OCR text stays in the JSON.".into(), GOOD)
             }
             Err(e) => (format!("Not deleted: {e}"), DANGER),
@@ -125,17 +136,20 @@ impl App {
         // Header: brand left, context chips right.
         f.render_widget(Line::from(vec!["◆ ".fg(ACCENT), "Shotsift".fg(TEXT).bold()]), header);
         let name = Path::new(&shot.file).file_name().map_or(shot.file.clone(), |n| n.to_string_lossy().into());
-        let mut chips = vec![Span::raw(name).fg(MUTED), "  ".into(), chip(format!("{} / {}", i + 1, self.shots.len()), TEXT)];
-        chips.extend([" ".into(), chip(shot.detected_by.clone(), INFO)]);
-        if !self.engine.is_empty() {
-            chips.extend([" ".into(), chip(format!("ocr · {}", self.engine), ACCENT)]);
-        }
-        match self.library[i] {
-            Some(true) => chips.extend([" ".into(), chip("in Photos".into(), GOOD)]),
-            Some(false) => chips.extend([" ".into(), chip("deleted from Photos".into(), DANGER)]),
-            None => {}
-        }
-        f.render_widget(Line::from(chips).right_aligned(), header);
+        let chips = [
+            Some(chip(format!("{} / {}", i + 1, self.shots.len()), TEXT)),
+            Some(chip(shot.detected_by.clone(), INFO)),
+            (!self.engine.is_empty()).then(|| chip(format!("ocr · {}", self.engine), ACCENT)),
+            match shot.in_photos {
+                Some(true) => Some(chip("in Photos".into(), GOOD)),
+                Some(false) => Some(chip("deleted from Photos".into(), DANGER)),
+                None => None,
+            },
+        ];
+        let spans: Vec<Span> = std::iter::once(Span::raw(name).fg(MUTED))
+            .chain(chips.into_iter().flatten().flat_map(|c| [" ".into(), c]))
+            .collect();
+        f.render_widget(Line::from(spans).right_aligned(), header);
 
         // List: dim index, label; selection is a raised pill with an accent bar.
         let items: Vec<Line> = self
@@ -144,25 +158,26 @@ impl App {
             .enumerate()
             .map(|(n, s)| {
                 let text = Span::raw(label(s));
-                let text = if self.library[n] == Some(false) { text.fg(MUTED).crossed_out() } else { text };
+                let text = if s.in_photos == Some(false) { text.fg(MUTED).crossed_out() } else { text };
                 Line::from(vec![format!("{:>2}  ", n + 1).fg(MUTED), text])
             })
             .collect();
         let list = List::new(items)
-            .block(card("Screenshots", true).padding(Padding::new(0, 1, 1, 0)))
+            .block(card("Screenshots", Some(ACCENT)).padding(Padding::new(0, 1, 1, 0)))
             .highlight_symbol(Line::from(" ▍").fg(ACCENT))
             .repeat_highlight_symbol(false)
             .highlight_style(Style::new().bg(RAISED).fg(TEXT).bold());
         f.render_stateful_widget(list, left, &mut self.list);
 
         // Preview: image centred in its card.
-        let block = card("Preview", false);
+        let block = card("Preview", None);
         let inner = block.inner(mid);
         f.render_widget(block, mid);
         match &mut self.image {
             Ok(proto) => {
                 let size = proto.size_for(Resize::Fit(None), Size::new(inner.width, inner.height));
-                f.render_stateful_widget(StatefulImage::default(), centred(inner, size), proto)
+                let area = inner.centered(Constraint::Length(size.width), Constraint::Length(size.height));
+                f.render_stateful_widget(StatefulImage::default(), area, proto)
             }
             Err(e) => f.render_widget(
                 Paragraph::new(format!("Cannot load image\n\n{e}")).fg(DANGER).wrap(Wrap { trim: false }),
@@ -184,7 +199,7 @@ impl App {
         lines.extend(shot.text.lines().map(Line::from));
         let total = lines.len() as u16;
         self.scroll = self.scroll.min(total.saturating_sub(1));
-        let text_card = card("Text", false).title(Line::from(format!(" {total} lines ")).fg(MUTED).right_aligned());
+        let text_card = card("Text", None).title(Line::from(format!(" {total} lines ")).fg(MUTED).right_aligned());
         f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((self.scroll, 0)).block(text_card), right);
         let mut sb = ScrollbarState::new(total as usize).position(self.scroll as usize);
         let bar = Scrollbar::default().begin_symbol(None).end_symbol(None).thumb_style(ACCENT).track_style(Style::new().fg(RIM));
@@ -208,13 +223,8 @@ impl App {
         }
 
         if self.confirm_delete {
-            let area = centred(f.area(), Size::new(64, 9));
-            let dialog = Block::bordered()
-                .border_type(BorderType::Rounded)
-                .border_style(Style::new().fg(DANGER).bg(CARD))
-                .style(Style::new().bg(CARD).fg(TEXT))
-                .title(Line::from(" Delete from Photos? ").fg(DANGER).bold())
-                .padding(Padding::new(2, 2, 1, 0));
+            let area = f.area().centered(Constraint::Length(64), Constraint::Length(9));
+            let dialog = card("Delete from Photos?", Some(DANGER));
             let body = vec![
                 Line::from("Moves this photo to Recently Deleted (kept for 30 days)."),
                 Line::from("macOS asks you to confirm once more."),
@@ -228,13 +238,6 @@ impl App {
     }
 }
 
-/// Rect of `size` centred inside `area`.
-fn centred(area: Rect, size: Size) -> Rect {
-    let [col] = Layout::horizontal([Constraint::Length(size.width)]).flex(Flex::Center).areas(area);
-    let [cell] = Layout::vertical([Constraint::Length(size.height)]).flex(Flex::Center).areas(col);
-    cell
-}
-
 fn main() -> Result<(), Box<dyn Error>> {
     let path = std::env::args().nth(1).ok_or("usage: shotsift <screenshots.json>")?;
     let report: Report = serde_json::from_str(&fs::read_to_string(&path)?)?;
@@ -245,12 +248,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut terminal = ratatui::init();
     // Must run after entering the alternate screen, before reading events.
     let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
-    let library = report.screenshots.iter().map(|s| photos::in_library(&s.file)).collect();
+    let mut shots = report.screenshots;
+    let states = photos::library_state(&shots.iter().map(|s| s.file.as_str()).collect::<Vec<_>>());
+    for (shot, state) in shots.iter_mut().zip(states) {
+        shot.in_photos = state;
+    }
     let mut app = App {
-        library,
+        image_for: None,
         confirm_delete: false,
         status: None,
-        shots: report.screenshots,
+        shots,
         engine: report.ocr,
         list: ListState::default(),
         scroll: 0,
@@ -261,7 +268,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let result = (|| -> Result<(), Box<dyn Error>> {
         loop {
-            terminal.draw(|f| app.draw(f))?;
+            // Render only when no input is queued: holding j/k decodes just the image you stop on.
+            if !event::poll(Duration::ZERO)? {
+                app.load_image();
+                terminal.draw(|f| app.draw(f))?;
+            }
             let Event::Key(key) = event::read()? else { continue };
             if key.kind != KeyEventKind::Press {
                 continue;
@@ -288,7 +299,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     // macOS `open` shows the full-size image in Preview; a failure is not worth crashing for.
                     let _ = Command::new("open").arg(&app.shots[i].file).spawn();
                 }
-                KeyCode::Char('d') => match app.library[i] {
+                KeyCode::Char('d') => match app.shots[i].in_photos {
                     Some(true) => app.confirm_delete = true,
                     Some(false) => app.status = Some(("Already deleted from Photos.".into(), MUTED)),
                     None => app.status = Some(("Only photos inside the Photos library can be deleted here.".into(), MUTED)),
@@ -318,10 +329,5 @@ mod tests {
         assert_eq!(label(&r.screenshots[0]), "Hello world"); // clock and icon debris skipped
         assert_eq!(label(&r.screenshots[1]), "(no text)");
         assert!(r.screenshots[1].fields.is_some());
-    }
-
-    #[test]
-    fn centred_rect_sits_in_the_middle() {
-        assert_eq!(centred(Rect::new(0, 0, 100, 40), Size::new(20, 10)), Rect::new(40, 15, 20, 10));
     }
 }

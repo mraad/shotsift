@@ -18,7 +18,6 @@ import base64
 import functools
 import json
 import os
-import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -30,15 +29,12 @@ from PIL import ExifTags, Image
 
 # HEIC left out: iPhone camera photos, never screenshots (those are PNG); Pillow needs a plugin for it
 EXTS = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"}
-EXIF_MAKE, EXIF_MODEL = 0x010F, 0x0110
-EXIF_USER_COMMENT = 0x9286  # iOS writes "Screenshot" here
-EXIF_DATETIME_ORIGINAL = 0x9003
 
 
 def taken(path: Path) -> date:
     """Capture date from EXIF; file mtime when missing (mtime is import time in Photos libraries)."""
     with Image.open(path) as im:
-        raw = im.getexif().get_ifd(ExifTags.IFD.Exif).get(EXIF_DATETIME_ORIGINAL)
+        raw = im.getexif().get_ifd(ExifTags.IFD.Exif).get(ExifTags.Base.DateTimeOriginal)
     try:
         return datetime.strptime(str(raw)[:10], "%Y:%m:%d").date()
     except ValueError:
@@ -53,10 +49,10 @@ def classify(path: Path) -> tuple[bool, str]:
     with Image.open(path) as im:
         exif = im.getexif()
         sub = exif.get_ifd(ExifTags.IFD.Exif)
-        comment = sub.get(EXIF_USER_COMMENT, b"")
+        comment = sub.get(ExifTags.Base.UserComment, b"")  # iOS writes "Screenshot" here
         if b"screenshot" in (comment if isinstance(comment, bytes) else comment.encode()).lower():
             return True, "exif-usercomment"
-        if exif.get(EXIF_MAKE) or exif.get(EXIF_MODEL):
+        if exif.get(ExifTags.Base.Make) or exif.get(ExifTags.Base.Model):
             return False, "camera-exif"
         # shortcut: lossless + no camera metadata ≈ screenshot; misses JPEG screenshots
         # re-saved by chat apps. Upgrade to an image classifier if that matters.

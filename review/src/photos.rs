@@ -2,7 +2,7 @@
 //! shows its own confirmation dialog first. Never touch files inside the .photoslibrary directly:
 //! that corrupts the library and iCloud never learns about it.
 
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
 use block2::RcBlock;
 use objc2::{rc::Retained, runtime::ProtocolObject};
@@ -10,7 +10,7 @@ use objc2_foundation::{NSArray, NSString};
 use objc2_photos::{PHAsset, PHAssetChangeRequest, PHFetchResult, PHPhotoLibrary};
 
 /// PhotoKit local identifier for a library original: `.../originals/0/<UUID>.png` -> `<UUID>/L0/001`.
-pub fn local_id(file: &str) -> Option<String> {
+fn local_id(file: &str) -> Option<String> {
     let path = Path::new(file);
     let in_library = path.components().any(|c| c.as_os_str().to_string_lossy().ends_with(".photoslibrary"));
     let stem = path.file_stem()?.to_str()?;
@@ -18,23 +18,28 @@ pub fn local_id(file: &str) -> Option<String> {
     (in_library && is_uuid).then(|| format!("{stem}/L0/001"))
 }
 
-fn fetch(file: &str) -> Option<Retained<PHFetchResult<PHAsset>>> {
-    let ids = NSArray::from_retained_slice(&[NSString::from_str(&local_id(file)?)]);
-    let assets = unsafe { PHAsset::fetchAssetsWithLocalIdentifiers_options(&ids, None) };
-    (unsafe { assets.count() } > 0).then_some(assets)
+fn fetch(ids: &[String]) -> Retained<PHFetchResult<PHAsset>> {
+    let ids: Vec<_> = ids.iter().map(|id| NSString::from_str(id)).collect();
+    unsafe { PHAsset::fetchAssetsWithLocalIdentifiers_options(&NSArray::from_retained_slice(&ids), None) }
 }
 
-/// Some(true) if the photo is still in the library, Some(false) if it is gone (deleted),
-/// None if the file is not a Photos library original at all.
-pub fn in_library(file: &str) -> Option<bool> {
-    local_id(file)?;
-    Some(fetch(file).is_some())
+/// Per file: Some(true) still in the library, Some(false) gone (deleted), None not a Photos-library
+/// original. One PhotoKit query for all files.
+pub fn library_state(files: &[&str]) -> Vec<Option<bool>> {
+    let ids: Vec<Option<String>> = files.iter().map(|f| local_id(f)).collect();
+    let assets = fetch(&ids.iter().flatten().cloned().collect::<Vec<_>>());
+    let found: HashSet<String> =
+        (0..unsafe { assets.count() }).map(|i| unsafe { assets.objectAtIndex(i).localIdentifier() }.to_string()).collect();
+    ids.into_iter().map(|id| id.map(|id| found.contains(&id))).collect()
 }
 
 /// Move the photo to Recently Deleted. Blocks until the user answers the macOS dialog.
 pub fn delete(file: &str) -> Result<(), String> {
-    local_id(file).ok_or("not a Photos library photo")?;
-    let assets = fetch(file).ok_or("already deleted from Photos")?;
+    let id = local_id(file).ok_or("not a Photos library photo")?;
+    let assets = fetch(&[id]);
+    if unsafe { assets.count() } == 0 {
+        return Err("already deleted from Photos".into());
+    }
     let change = RcBlock::new(move || unsafe { PHAssetChangeRequest::deleteAssets(ProtocolObject::from_ref(&*assets)) });
     unsafe { PHPhotoLibrary::sharedPhotoLibrary().performChangesAndWait_error(RcBlock::as_ptr(&change)) }
         .map_err(|e| e.localizedDescription().to_string())

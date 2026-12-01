@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import mock
 from PIL import Image
 import screenshots_to_json as s2j
-from screenshots_to_json import classify, EXIF_MAKE, EXIF_USER_COMMENT, ExifTags
+from screenshots_to_json import classify, ExifTags
 
 
 class Classify(unittest.TestCase):
@@ -16,9 +16,9 @@ class Classify(unittest.TestCase):
         img.save(self.d / "Screenshot 2026-01-01.jpg")
         img.save(self.d / "plain.png")
         img.save(self.d / "plain.jpg")
-        cam = Image.Exif(); cam[EXIF_MAKE] = "Canon"
+        cam = Image.Exif(); cam[ExifTags.Base.Make] = "Canon"
         img.save(self.d / "camera.png", exif=cam)
-        ios = Image.Exif(); ios.get_ifd(ExifTags.IFD.Exif)[EXIF_USER_COMMENT] = b"Screenshot"
+        ios = Image.Exif(); ios.get_ifd(ExifTags.IFD.Exif)[ExifTags.Base.UserComment] = b"Screenshot"
         img.save(self.d / "IMG_0001.jpg", exif=ios)
         got = {p.name: classify(p) for p in self.d.iterdir()}
         self.assertEqual(got["Screenshot 2026-01-01.jpg"], (True, "filename"))
@@ -31,7 +31,7 @@ class Classify(unittest.TestCase):
 class Taken(unittest.TestCase):
     def test_exif_date_wins_over_mtime(self):
         d = Path(tempfile.mkdtemp())
-        e = Image.Exif(); e.get_ifd(ExifTags.IFD.Exif)[s2j.EXIF_DATETIME_ORIGINAL] = "2015:10:07 21:48:03"
+        e = Image.Exif(); e.get_ifd(ExifTags.IFD.Exif)[ExifTags.Base.DateTimeOriginal] = "2015:10:07 21:48:03"
         Image.new("RGB", (8, 8)).save(d / "old.jpg", exif=e)
         Image.new("RGB", (8, 8)).save(d / "noexif.png")
         self.assertEqual(s2j.taken(d / "old.jpg"), s2j.date(2015, 10, 7))
