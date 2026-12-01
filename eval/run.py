@@ -1,7 +1,8 @@
-"""Usage: run.py ENGINE  -> writes results/ENGINE/*.txt and prints seconds per image.
+"""Usage: run.py ENGINE  -> writes results/<ENGINE, percent-encoded>/*.txt and prints seconds per image.
 ENGINE: glm | vision (project's ocr()) or vlm:<model>@<base_url> (OpenAI-compatible).
 Env for vlm: PROMPT (replaces default), EXTRA (JSON merged into the request), TEXT_FIRST=1, STRIP (regex removed from output)."""
 import base64, json, os, re, sys, time, urllib.request
+from urllib.parse import quote
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -26,7 +27,7 @@ elif eng in ("glm", "vision"):
 else:  # ocr() falls back to Vision for unknown names, which would mislabel the results
     sys.exit(f"unknown engine {eng!r}: use glm, vision or vlm:<model>@<base_url>")
 imgs = sorted(Path("img").glob("*.png")); f(imgs[0])  # warm-up (model load) not timed
-out = Path("results") / eng.split("@")[0].replace("/", "_").replace(":", "_"); out.mkdir(parents=True, exist_ok=True)
+out = Path("results") / quote(eng.split("@")[0], safe=""); out.mkdir(parents=True, exist_ok=True)  # percent-encoded: distinct names never share a folder
 for old in out.glob("*.txt"): old.unlink()  # a failed rerun must leave an incomplete folder, not a mix of two runs
 t = time.time()
 for p in imgs:
