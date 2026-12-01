@@ -38,6 +38,7 @@
   <li><a href="#troubleshooting">Troubleshooting</a></li>
   <li><a href="#limitations">Limitations and next steps</a></li>
   <li><a href="#reference">Reference</a></li>
+  <li><a href="#contributing">Contributing</a></li>
 </ol>
 </nav>
 
@@ -117,8 +118,8 @@
 <h2 id="installation">4. Installation</h2>
 <h3>4.1 Get the code</h3>
 <ol>
-  <li>Clone the repository.</li>
-  <li>Open a terminal in the repository folder.</li>
+  <li>Clone the repository: <code>git clone https://github.com/mraad/shotsift.git</code>.</li>
+  <li>Open a terminal in the repository folder: <code>cd shotsift</code>.</li>
 </ol>
 <h3>4.2 Scanner</h3>
 <p>The scanner needs no separate installation step. uv reads the dependency list in the script header.</p>
@@ -284,6 +285,7 @@ export CLOUDFLARE_AUTH_TOKEN=...
   <tr><td><code>review/src/photos.rs</code></td><td>PhotoKit status query and delete.</td></tr>
   <tr><td><code>review/launch.sh</code></td><td>Opens the app in a frosted-glass Ghostty window.</td></tr>
   <tr><td><code>review/Cargo.toml</code></td><td>Rust package <code>shotsift</code> and its dependencies.</td></tr>
+  <tr><td><code>.github/CODEOWNERS</code></td><td>Sets the author as the required reviewer for all files.</td></tr>
   <tr><td><code>LICENSE</code></td><td>MIT license.</td></tr>
 </table>
 <h3>10.2 Tests</h3>
@@ -296,6 +298,21 @@ cd review &amp;&amp; cargo test</code></pre>
   <li><a href="https://developers.cloudflare.com/workers-ai/models/clairic/">Cloudflare Workers AI: Clairic model page</a></li>
   <li><a href="https://huggingface.co/mlx-community/GLM-OCR-bf16">GLM-OCR (MLX build) on Hugging Face</a></li>
   <li><a href="https://ghostty.org/docs/config/reference">Ghostty configuration reference</a></li>
+</ul>
+
+<h2 id="contributing">11. Contributing</h2>
+<p>The repository is public. Anyone can fork it and open a pull request.</p>
+<ol>
+  <li>Fork the repository on GitHub.</li>
+  <li>Make a branch for your change.</li>
+  <li>Run the scanner tests and the Rust tests (see 10.2).</li>
+  <li>Open a pull request against <code>main</code>.</li>
+</ol>
+<p>The <code>main</code> branch is protected:</p>
+<ul>
+  <li>Only the author can push to <code>main</code>.</li>
+  <li>Each pull request must have the author's approval before it is merged.</li>
+  <li>Force pushes to <code>main</code> and deleting <code>main</code> are blocked.</li>
 </ul>
 </body>
 </html>

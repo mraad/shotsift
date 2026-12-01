@@ -53,6 +53,7 @@ cargo install --path .          # the Shotsift.app launcher runs ~/.cargo/bin/sh
 ## Privacy and repo state
 
 - `last3months.json` and other output files hold the user's personal screenshot text. They are gitignored; keep them out of commits, docs and published pages. Docs use SVG diagrams, not real app screenshots.
-- The GitHub repo `mraad/shotsift` is **private**. Ask the user before making it public. Commits are authored with a personal email the user chose to keep; raise it again before any visibility change.
+- The GitHub repo `mraad/shotsift` is **public** (since 2026-12-01). Anything pushed is visible to everyone. Commits are authored with a personal email the user chose to keep public; do not rewrite history to change it.
+- `main` is protected: PRs need an approving review from the code owner (`.github/CODEOWNERS`), no force pushes or deletion. The author pushes directly as admin (admins are not enforced).
 - "Clairic" is Cloudflare's product name. Use it only for the `--clairic` API integration, never as this project's name.
 - `--clairic` has never run against the live API, and the response envelope is unconfirmed (`resp.get("result", resp)`).

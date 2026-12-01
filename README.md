@@ -148,6 +148,16 @@ shotsift is not affiliated with Cloudflare. "Clairic" refers only to their API.
   cd review && cargo test
   ```
 
+## Contributing
+
+Bug reports and pull requests are welcome.
+
+1. Fork the repository and create a branch.
+2. Make your change. Run both test suites (see above).
+3. Open a pull request against `main`.
+
+`main` is protected. Every pull request needs the author's approval before it can be merged.
+
 ## License
 
 [MIT](LICENSE)
