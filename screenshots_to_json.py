@@ -10,8 +10,12 @@
 
 OCR runs locally on macOS: GLM-OCR via MLX by default (~5 s/image, most accurate; ~2 GB download on
 first use), or --ocr vision for Apple Vision (~0.2 s/image, weaker on stylised text).
+--ocr remote sends each screenshot to an OpenAI-compatible vision server you run (e.g. vLLM with
+Qwen3.6-35B-A3B on a GPU box, the most accurate in docs section 7.1); it needs SHOTSIFT_OCR_URL
+(e.g. http://gpu-host:8001) and SHOTSIFT_OCR_MODEL.
 --clairic sends each screenshot to Cloudflare Workers AI (@cf/cloudflare/clairic);
-it needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AUTH_TOKEN. Without it nothing leaves the machine.
+it needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AUTH_TOKEN. Without --clairic or --ocr remote nothing
+leaves the machine.
 """
 import argparse
 import base64
@@ -73,7 +77,35 @@ def glm():
     return model, processor, apply_chat_template(processor, model.config, "Text Recognition:", num_images=1)
 
 
+REMOTE_ENV = ("SHOTSIFT_OCR_URL", "SHOTSIFT_OCR_MODEL")
+REMOTE_PROMPT = ("Transcribe all text visible in this screenshot exactly as written, in reading order, "
+                 "one line per line of text. Output only the text.")
+
+
+def remote_ocr(path: Path) -> str:
+    """OCR on any OpenAI-compatible vision server (e.g. vLLM); prompt as tested in eval/ (docs 7.1)."""
+    with Image.open(path) as im:
+        mime = Image.MIME.get(im.format or "", "image/png")
+    body = {"model": os.environ[REMOTE_ENV[1]], "temperature": 0, "max_tokens": 4096,
+            "chat_template_kwargs": {"enable_thinking": False},  # Qwen3: answer directly; others ignore it
+            "messages": [{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"}},
+                {"type": "text", "text": REMOTE_PROMPT}]}]}
+    req = urllib.request.Request(os.environ[REMOTE_ENV[0]].rstrip("/") + "/v1/chat/completions",
+                                 json.dumps(body).encode(), {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            choice = json.load(r)["choices"][0]
+        if choice.get("finish_reason") == "length":  # a cut-off prefix must not pass as the full text
+            raise RuntimeError("OCR output cut off at max_tokens (4096)")
+        return choice["message"]["content"].strip()
+    except urllib.error.HTTPError as e:  # keep the server's explanation
+        raise RuntimeError(f"HTTP {e.code}: {e.read().decode(errors='replace')[:500]}") from e
+
+
 def ocr(path: Path, engine: str = "glm") -> str:
+    if engine == "remote":
+        return remote_ocr(path)
     if engine == "glm":
         from mlx_vlm.generate.dispatch import generate
         model, processor, prompt = glm()
@@ -125,11 +157,14 @@ def main() -> None:
     # default output lives next to this script (the project folder), wherever it is run from
     ap.add_argument("-o", "--out", type=Path, default=Path(__file__).resolve().parent / "screenshots.json")
     ap.add_argument("--since", type=date.fromisoformat, help="only images taken on/after YYYY-MM-DD")
-    ap.add_argument("--ocr", choices=["glm", "vision"], default="glm", help="OCR engine (default: glm)")
+    ap.add_argument("--ocr", choices=["glm", "vision", "remote"], default="glm",
+                    help="OCR engine (default: glm). remote needs SHOTSIFT_OCR_URL and SHOTSIFT_OCR_MODEL")
     ap.add_argument("--clairic", action="store_true", help="add typed fields via Cloudflare Clairic")
     args = ap.parse_args()
     if args.clairic and (missing := [v for v in CLAIRIC_ENV if not os.environ.get(v)]):
         ap.error(f"--clairic needs {', '.join(missing)}")
+    if args.ocr == "remote" and (missing := [v for v in REMOTE_ENV if not os.environ.get(v)]):
+        ap.error(f"--ocr remote needs {', '.join(missing)}")
     if not args.folder.is_dir():
         ap.error(f"not a folder: {args.folder}")
 

@@ -3,3 +3,5 @@ screenshots.json
 review/target/
 last3months.json
 *.partial.json
+lastyear.json
+spark-backup/
