@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xmllint --html --noout *)",
+      "Bash(tmux capture-pane *)"
+    ]
+  }
+}
