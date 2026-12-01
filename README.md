@@ -1,22 +1,153 @@
 # shotsift
 
-Find the screenshots in a macOS photo library, read their text locally, and review them in a terminal app.
+**Find every screenshot in your Mac photo library, make its text searchable, and clear out the ones
+you no longer need. The text stays on your Mac.**
 
-- `screenshots_to_json.py`: detects screenshots from metadata (filename, iOS EXIF tag, lossless format
-  without camera data), runs OCR on your Mac, and writes one JSON file. OCR engines: GLM-OCR via MLX
-  (default, most accurate) or Apple Vision (`--ocr vision`, fast). Optional `--clairic` adds typed fields
-  through [Cloudflare's Clairic](https://blog.cloudflare.com/clairic-extraction-model) extraction model;
-  without it nothing leaves the machine.
-- `review/`: Rust TUI (ratatui) to browse the results with image previews, and to move screenshots you
-  no longer need to Photos' Recently Deleted.
+Screenshots pile up: receipts, boarding passes, recipes, error messages, chats. They take up iCloud
+space, and you can't search what's in them. shotsift finds them, reads the text in each one, and gives
+you a fast terminal app to go through them and delete the ones you're done with.
+
+<p align="center"><img src="docs/images/ui-layout.svg" alt="The shotsift review app: a list of screenshots on the left, the image preview and its text on the right" width="720"></p>
+
+## How it works
+
+shotsift has two parts, joined by one JSON file:
+
+1. **The scanner** (`screenshots_to_json.py`) looks through a folder of photos and picks out the
+   screenshots. It reads the text in each one with OCR on your Mac, then writes everything to
+   `screenshots.json`.
+2. **The review app** (`shotsift`, in `review/`) opens that file in your terminal. You browse the
+   screenshots with a preview and their text, and you can send any of them to Photos' **Recently
+   Deleted**.
+
+<p align="center"><img src="docs/images/architecture.svg" alt="Diagram: photo folder, then the scanner, then screenshots.json, then the review app, which talks to the Photos library" width="720"></p>
+
+### How it spots a screenshot
+
+No AI guessing is involved. It checks each image's metadata, strongest clue first:
+
+| Clue | Recorded as (`detected_by`) |
+| --- | --- |
+| The file name contains "screenshot" or "screen shot" | `filename` |
+| iPhone/iPad marked it as a screenshot in its EXIF data | `exif-usercomment` |
+| PNG or WebP with no camera make or model | `lossless-no-camera` |
+
+Photos taken with a camera are skipped. Screenshots that a chat app re-saved as JPEG can be missed.
+
+## What you need
+
+- A Mac. GLM-OCR, the default text reader, needs Apple Silicon.
+- [uv](https://docs.astral.sh/uv/) to run the scanner. It installs the Python packages it needs by itself.
+- [Rust](https://rustup.rs/) to build the review app.
+- Optional: [Ghostty](https://ghostty.org/) for full-quality image previews and the frosted-glass
+  window. kitty, iTerm2 and WezTerm also show full images. Other terminals show a rough block preview.
+
+## Quick start
 
 ```sh
-./screenshots_to_json.py ~/Pictures --since 2026-09-01   # writes ./screenshots.json
-cd review && cargo install --path . && ./launch.sh
+git clone https://github.com/mraad/shotsift.git
+cd shotsift
+
+# 1. Find and read your screenshots (writes screenshots.json in this folder)
+./screenshots_to_json.py ~/Pictures --since 2026-09-01
+
+# 2. Build and install the review app (puts `shotsift` in ~/.cargo/bin)
+cd review && cargo install --path .
+
+# 3. Open it
+shotsift ../screenshots.json      # in the terminal you're using
+./launch.sh                       # or in its own frosted-glass Ghostty window
 ```
 
-Requires macOS (Apple Silicon for GLM-OCR), [uv](https://docs.astral.sh/uv/), Rust, and Ghostty for the
-frosted-glass window. Not affiliated with Cloudflare; "Clairic" refers only to their API.
+Your Photos library is normally inside `~/Pictures`, so scanning that folder covers it. The scanner
+only looks at the original files inside the library and skips its caches and thumbnails.
 
-Tests: `uv run --with pillow --with ocrmac python -m unittest test_screenshots_to_json -v` and
-`cd review && cargo test`.
+The first run with GLM-OCR downloads a model of about 2 GB. After that, GLM-OCR takes about 5 seconds
+per image. If you want speed over accuracy, use Apple's built-in Vision OCR, which is about 25 times
+faster but worse at reading stylised text:
+
+```sh
+./screenshots_to_json.py ~/Pictures --ocr vision
+```
+
+## Scanner options
+
+| Option | What it does |
+| --- | --- |
+| `folder` | The folder to scan, for example `~/Pictures`. |
+| `--since YYYY-MM-DD` | Only scan images taken on or after this date. |
+| `--ocr glm` / `--ocr vision` | Choose the OCR engine. The default is `glm`. |
+| `-o FILE` | Where to write the JSON. The default is `screenshots.json` next to the script. |
+| `--clairic` | Experimental: also pull typed fields out of each screenshot with Cloudflare's model (see [Privacy](#privacy)). |
+
+Your previous results are safe. If you stop a scan part-way, it writes `<name>.partial.json` and
+leaves the old file alone. A folder that doesn't exist stops the scan before anything is written.
+
+## Review app keys
+
+| Key | Action |
+| --- | --- |
+| `↑` `↓` or `k` `j` | Move up and down the list |
+| `g` / `G` (or `Home` / `End`) | Jump to the first or last screenshot |
+| `Space` / `PgDn`, `PgUp` | Scroll the text |
+| `o` | Open the full-size image in Preview |
+| `d` | Move the photo to Photos' Recently Deleted (asks you first) |
+| `q` or `Esc` | Quit |
+
+### Deleting
+
+Deleting is safe and you can undo it:
+
+- `d` asks for confirmation in the app, then macOS asks again.
+- The photo goes to **Recently Deleted** in Photos, so you can restore it there for 30 days. Deleting
+  goes through Photos itself, so iCloud and your other devices stay in sync.
+- The app never changes `screenshots.json`, so you keep the text of deleted screenshots and can still
+  search it.
+- Photos that are already deleted are shown crossed out.
+
+Only photos inside your Photos library can be deleted this way. Loose image files in other folders
+are shown, but `d` leaves them alone.
+
+## Searching your screenshots
+
+`screenshots.json` is plain JSON, so any tool can search it. For example, with
+[jq](https://jqlang.org/):
+
+```sh
+jq -r '.screenshots[] | select(.text | test("invoice"; "i")) | .file' screenshots.json
+```
+
+Each entry looks like this:
+
+```json
+{ "file": "/path/to/IMG_1234.PNG", "detected_by": "exif-usercomment", "text": "…the text OCR found…" }
+```
+
+## Privacy
+
+Without `--clairic`, **nothing leaves your Mac**: detection and OCR both run locally.
+
+With `--clairic`, each screenshot is sent to Cloudflare Workers AI
+([Clairic](https://blog.cloudflare.com/clairic-extraction-model)) to pull out typed fields. This needs
+the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_AUTH_TOKEN` environment variables. The option has not yet
+been tested against the live API.
+
+The output JSON holds the text of your screenshots. Treat it as private and keep it out of version
+control.
+
+shotsift is not affiliated with Cloudflare. "Clairic" refers only to their API.
+
+## More
+
+- Full guide: [`docs/index.html`](docs/index.html)
+- Make a double-clickable Shotsift app: see [`review/README.md`](review/README.md)
+- Run the tests:
+
+  ```sh
+  uv run --with pillow --with ocrmac python -m unittest test_screenshots_to_json -v
+  cd review && cargo test
+  ```
+
+## License
+
+[MIT](LICENSE)
