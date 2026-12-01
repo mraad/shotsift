@@ -27,6 +27,7 @@ else:  # ocr() falls back to Vision for unknown names, which would mislabel the 
     sys.exit(f"unknown engine {eng!r}: use glm, vision or vlm:<model>@<base_url>")
 imgs = sorted(Path("img").glob("*.png")); f(imgs[0])  # warm-up (model load) not timed
 out = Path("results") / eng.split("@")[0].replace("/", "_").replace(":", "_"); out.mkdir(parents=True, exist_ok=True)
+for old in out.glob("*.txt"): old.unlink()  # a failed rerun must leave an incomplete folder, not a mix of two runs
 t = time.time()
 for p in imgs:
     (out / f"{p.stem}.txt").write_text(f(p))
