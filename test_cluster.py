@@ -64,6 +64,16 @@ class Cluster(unittest.TestCase):
         coffee = next(g for g in json.loads(src.with_suffix(".clusters.json").read_text())["groups"] if "coffee" in g["name"])
         self.assertEqual(coffee["by_month"], {"2026-10": 3, "2026-11": 2})
 
+    def test_stored_thumbnail_when_the_file_is_gone(self):
+        d = Path(tempfile.mkdtemp())
+        f = d / "x.png"; Image.new("RGB", (40, 80), "red").save(f)
+        stored = cluster.thumbnail({"file": str(f)})
+        assert stored is not None
+        f.unlink()
+        import base64
+        self.assertEqual(cluster.thumbnail({"file": "", "thumb": base64.b64encode(stored).decode()}), stored)
+        self.assertIsNone(cluster.thumbnail({"file": str(f)}))
+
     def test_names_fall_back_when_no_word_is_left(self):
         self.assertEqual(cluster.names(["12 34", "56"], np.array([0, 1])), {0: "group 1", 1: "group 2"})
 

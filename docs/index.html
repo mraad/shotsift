@@ -72,6 +72,8 @@
 <p>EXIF is the metadata block that cameras and phones write into an image file.</p>
 <p>HEIC files are not examined. On an iPhone, HEIC files are camera photos. iPhone screenshots are PNG files.</p>
 <p>In an Apple Photos library, the scanner examines only the <code>originals/</code> folder. The other folders contain thumbnails and derived copies.</p>
+<p>With "Optimize Mac Storage", most originals are only in iCloud, so they are not in <code>originals/</code>. Use <code>--photos</code> to read them too. The scanner then asks Photos for all screenshots in the library (Photos marks them as screenshots). For each one, it downloads the original from iCloud into a temporary file, reads the text, makes a small thumbnail (about 3 KB), and deletes the temporary file. A download takes about 1 second. macOS asks for Photos access the first time.</p>
+<p class="caution">Photos keeps its own copy of each original that it downloads, in the library. For 721 screenshots this was about 1.4 GB. With "Optimize Mac Storage", macOS removes these copies again when the Mac needs space. The originals stay in iCloud. Do not delete files in the library yourself.</p>
 
 <h3 id="arch-ocr">2.2 OCR engines</h3>
 <table>
@@ -152,6 +154,7 @@
   <tr><td><code>--since</code></td><td>date, <code>YYYY-MM-DD</code></td><td>none</td><td>Examine only images taken on or after this date. The scanner uses the EXIF DateTimeOriginal tag. If the tag is missing, it uses the file modification date.</td></tr>
   <tr><td><code>--ocr</code></td><td><code>glm</code>, <code>vision</code> or <code>remote</code></td><td><code>glm</code></td><td>OCR engine. See <a href="#arch-ocr">2.2</a>.</td></tr>
   <tr><td><code>--clairic</code></td><td>flag</td><td>off</td><td>Add typed fields through Cloudflare Clairic. See <a href="#arch-clairic">2.3</a>.</td></tr>
+  <tr><td><code>--photos</code></td><td>flag</td><td>off</td><td>Get the Photos library screenshots from Photos, also the ones that are only in iCloud (<a href="#arch-detect">2.1</a>). Files outside the library still come from the folder. <code>--since</code> uses the date in Photos.</td></tr>
 </table>
 <h3>5.2 Environment variables</h3>
 <table>
@@ -208,6 +211,7 @@ export CLOUDFLARE_AUTH_TOKEN=...
   "errors": [{"file": "/path/broken.jpg", "error": "cannot identify image file"}],
   "photos_skipped": 51
 }</code></pre>
+<p>With <code>--photos</code>, a library screenshot has <code>"detected_by": "photokit-screenshot"</code>, <code>photos_id</code> (the Photos identifier) and <code>thumb</code> (a small JPEG in base64). <code>file</code> is empty if the original is only in iCloud.</p>
 <p><code>taken</code> is the capture date (EXIF, else the file date). The JSON keeps it, so <code>cluster.py</code> can count a screenshot by month after you delete the photo. Files made by older versions do not have it.</p>
 <p>The <code>fields</code> key is present only with <code>--clairic</code>. If Clairic fails, <code>fields</code> contains <code>{"error": "..."}</code> and the OCR text stays.</p>
 
@@ -224,7 +228,7 @@ export CLOUDFLARE_AUTH_TOKEN=...
   <tr><td><code>G</code> or End</td><td>Last screenshot</td></tr>
   <tr><td>PgDn</td><td>Scroll the text down 10 lines</td></tr>
   <tr><td>PgUp</td><td>Scroll the text up 10 lines</td></tr>
-  <tr><td><code>o</code></td><td>Open the full image in Preview</td></tr>
+  <tr><td><code>o</code></td><td>Open the full image in Preview. If the original is not on the Mac, the app tells you to open it in Photos.</td></tr>
   <tr><td>Space</td><td>Mark or unmark the screenshot for deletion, then go to the next one (see <a href="#delete">6.4</a>)</td></tr>
   <tr><td><code>d</code></td><td>Delete the marked screenshots from Photos. If no screenshot is marked, delete the selected screenshot (see <a href="#delete">6.4</a>)</td></tr>
   <tr><td><code>/</code></td><td>Search by meaning (see below)</td></tr>
@@ -232,6 +236,7 @@ export CLOUDFLARE_AUTH_TOKEN=...
   <tr><td><code>q</code></td><td>Quit</td></tr>
 </table>
 <p>The header shows the position, the detection rule, the OCR engine, and the Photos status. The status is <em>in Photos</em> or <em>deleted from Photos</em>.</p>
+<p>If the original is not on the Mac (only in iCloud, or deleted), the preview shows the thumbnail that the scanner kept. The thumbnail is small: use it to recognize the screenshot. The text is complete.</p>
 <h4>Search by meaning</h4>
 <ol>
   <li>Push <code>/</code>.</li>
@@ -507,7 +512,7 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
 <ul>
   <li>The detection rules can miss JPEG screenshots that a chat app saved again without metadata.</li>
   <li>The scanner examines photos that are in Recently Deleted.</li>
-  <li>Photos that are only in iCloud, with no local original, are not on the Mac. The scanner cannot examine them.</li>
+  <li>Without <code>--photos</code>, the scanner does not see screenshots that are only in iCloud (<a href="#arch-detect">2.1</a>).</li>
   <li>GLM-OCR can write text that is not in the image, mostly in scripts other than Latin (<a href="#ocr-comparison">7.1</a>). Qwen3.6-35B-A3B or OvisOCR3 on a CUDA GPU read better. Use them with <code>--ocr remote</code>.</li>
   <li>GLM-OCR does not give text positions or confidence values. Apple Vision gives them, but the scanner does not keep them.</li>
   <li>The <code>--clairic</code> path is not tested against the live API. The response format is not confirmed.</li>
@@ -538,7 +543,7 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
 <pre><code>uv run --with pillow --with ocrmac python -m unittest test_screenshots_to_json -v
 uv run --with 'sentence-transformers&gt;=5' --with umap-learn --with scikit-learn --with pyarrow --with pillow --with ocrmac python -m unittest test_cluster -v
 cd review &amp;&amp; cargo test</code></pre>
-<p>The scanner tests cover the detection rules, the capture date, the Photos library filter, error handling, the Clairic failure path, and interrupted runs. The OCR engines are replaced by test doubles. The <code>cluster.py</code> tests use synthetic images and a test double for the model. They cover the groups, the names, the counts by month, the screenshots without text, a deleted photo, the output files and the thumbnail size. The Rust tests cover JSON parsing, list labels, the PhotoKit identifier, and which photos <code>d</code> deletes.</p>
+<p>The scanner tests cover the detection rules, the capture date, the Photos library filter, the <code>--photos</code> download (with Photos replaced by a test double), error handling, the Clairic failure path, and interrupted runs. The OCR engines are replaced by test doubles. The <code>cluster.py</code> tests use synthetic images and a test double for the model. They cover the groups, the names, the counts by month, the screenshots without text, a deleted photo, the output files and the thumbnail size. The Rust tests cover JSON parsing, list labels, the PhotoKit identifier, and which photos <code>d</code> deletes.</p>
 <h3>10.3 External links</h3>
 <ul>
   <li><a href="https://blog.cloudflare.com/clairic-extraction-model">Cloudflare blog: Clairic extraction model</a></li>

@@ -92,11 +92,39 @@ class Main(unittest.TestCase):
              mock.patch.object(s2j.urllib.request, "urlopen", return_value=reply), \
              self.assertRaisesRegex(RuntimeError, "cut off"):
             s2j.ocr(p, "remote")
+        reply.read.return_value = json.dumps({"choices": [{"finish_reason": "length", "message": {"content": "Sale\n" + "FREEPIK\n" * 500}}]}).encode()
+        with mock.patch.dict("os.environ", env), mock.patch.object(s2j.urllib.request, "urlopen", return_value=reply):
+            self.assertEqual(s2j.ocr(p, "remote"), "Sale\nFREEPIK")  # a repetition loop is collapsed, not an error
         for said, want in [("There is no text in the image.", ""), ("No text was found.", ""), ("no visible text", ""),
                            ("No text was found. Retry?", "No text was found. Retry?")]:  # only a whole-answer placeholder
             reply.read.return_value = json.dumps({"choices": [{"message": {"content": said}}]}).encode()
             with mock.patch.dict("os.environ", env), mock.patch.object(s2j.urllib.request, "urlopen", return_value=reply):
                 self.assertEqual(s2j.ocr(p, "remote"), want, said)
+
+    def test_photos_downloads_reads_and_deletes(self):
+        d = Path(tempfile.mkdtemp())
+        uid = "0A1B2C3D-0000-4000-8000-0123456789AB"
+        lib = d / "X.photoslibrary/originals/0" / f"{uid}.png"
+        lib.parent.mkdir(parents=True)
+        Image.new("RGB", (40, 80), "white").save(lib)
+        (d / "Screenshot 2026-01-01.png").write_bytes(lib.read_bytes())  # outside the library: folder walk keeps it
+        png = __import__("io").BytesIO(); Image.new("RGB", (1170, 2532), "navy").save(png, "PNG")
+        items = [(f"{uid}/L0/001", s2j.date(2026, 3, 4), lambda: png.getvalue()),
+                 ("FFFFFFFF-0000-4000-8000-000000000000/L0/001", s2j.date(2026, 3, 5), lambda: png.getvalue())]
+        seen = []
+        out = d / "out.json"
+        with mock.patch.object(s2j, "photos_screenshots", return_value=items), \
+             mock.patch.object(s2j, "ocr", side_effect=lambda path, engine: seen.append(path) or "text"), \
+             mock.patch.object(sys, "argv", ["x", str(d), "-o", str(out), "--photos"]):
+            s2j.main()
+        got = json.loads(out.read_text())["screenshots"]
+        self.assertEqual([e["detected_by"] for e in got], ["filename", "photokit-screenshot", "photokit-screenshot"])
+        here, cloud = got[1], got[2]
+        self.assertEqual(here["file"], str(lib))  # the original is on this Mac
+        self.assertEqual((cloud["file"], cloud["photos_id"], cloud["taken"]), ("", "FFFFFFFF-0000-4000-8000-000000000000/L0/001", "2026-03-05"))
+        self.assertFalse(any(p.exists() for p in seen[1:]))  # downloads deleted
+        self.assertLess(len(cloud["thumb"]), 8000)  # base64 of a ~3 KB JPEG
+        self.assertNotIn("thumb", got[0])
 
     def test_interrupted_run_keeps_previous_output(self):
         d = Path(tempfile.mkdtemp())

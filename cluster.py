@@ -49,10 +49,11 @@ def names(texts: list[str], labels: np.ndarray) -> dict[int, str]:
     return out
 
 
-def thumbnail(f: Path) -> bytes | None:
-    """Small JPEG for looking back after the photo is deleted; None when the file is already gone."""
-    if not f.exists():
-        return None
+def thumbnail(s: dict) -> bytes | None:
+    """Small JPEG for looking back after the photo is deleted: from the file, else the scanner's stored one."""
+    f = Path(s["file"])
+    if not s["file"] or not f.exists():
+        return base64.b64decode(s["thumb"]) if s.get("thumb") else None
     from PIL import Image
     with Image.open(f) as im:
         im = im.convert("RGB"); im.thumbnail((160, 160)); b = io.BytesIO(); im.save(b, "JPEG", quality=70)
@@ -100,11 +101,11 @@ def main() -> None:
     label_names = names(texts, labels)
     def month(s: dict) -> str:  # stored date first: the photo may be deleted; older JSON files have no "taken"
         f = Path(s["file"])
-        return s["taken"][:7] if s.get("taken") else taken(f).strftime("%Y-%m") if f.exists() else ""
+        return s["taken"][:7] if s.get("taken") else taken(f).strftime("%Y-%m") if s["file"] and f.exists() else ""
     months = [month(shots[i]) for i in keep]
     xy = np.asarray(UMAP(n_neighbors=min(8, len(keep) - 1), min_dist=0.3, metric="cosine", random_state=0).fit_transform(X))
     rows = [{"n": i + 1, "text": t, "month": m, "label": int(l), "group": label_names[l], "x": float(p[0]), "y": float(p[1]),
-             "image": thumbnail(Path(shots[i]["file"]))}
+             "image": thumbnail(shots[i])}
             for i, t, m, l, p in zip(keep, texts, months, labels, xy)]
     all_months = sorted(set(months) - {""})
     groups = []
