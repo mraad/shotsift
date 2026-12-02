@@ -34,7 +34,7 @@
   <li><a href="#installation">Installation</a></li>
   <li><a href="#configuration">Configuration</a></li>
   <li><a href="#usage">Usage</a></li>
-  <li><a href="#results">Results</a> (<a href="#ocr-comparison">OCR model comparison</a>, <a href="#search-comparison">search by meaning</a>, <a href="#test-process">test process</a>)</li>
+  <li><a href="#results">Results</a> (<a href="#ocr-comparison">OCR model comparison</a>, <a href="#search-comparison">search by meaning</a>, <a href="#test-process">test process</a>, <a href="#clustering">groups and trends</a>)</li>
   <li><a href="#troubleshooting">Troubleshooting</a></li>
   <li><a href="#limitations">Limitations and next steps</a></li>
   <li><a href="#reference">Reference</a></li>
@@ -393,6 +393,68 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
 <h4>Models with their own code</h4>
 <p>Some models load Python code from Hugging Face (<code>trust_remote_code</code>), for example Parse, PaddleOCR-VL and Mistral-Multimodal-Embed-1B. Before you run such a model, examine its code for commands, network calls and pickle loading. The code of Mistral-Multimodal-Embed-1B was examined on 2026-12-02 and had none of these.</p>
 
+<h3 id="clustering">7.4 Groups and trends (research)</h3>
+<p>This section is research for a future function. The function puts similar screenshots into groups, gives each group a name and counts each group by month. Then you can see the subjects that interest you and how your interests change. The purpose is to show interests, not to give statistics. The research was done on 2026-12-02. The scanner and the review app do not have this function yet.</p>
+<h4>Method</h4>
+<ol>
+  <li>Make one vector for each screenshot. Use the text and the image: a screenshot with no text has only its image.</li>
+  <li>Put the vectors into groups.</li>
+  <li>Name each group with its most frequent special words (c-TF-IDF), or ask a language model for a short name.</li>
+  <li>Count the screenshots of each group by month. Use the date from <code>taken()</code> in the scanner.</li>
+  <li>Show a map: similar screenshots are near each other, and the color shows the group (UMAP).</li>
+</ol>
+<h4>Embedding models</h4>
+<p>Groups need one vector for each screenshot. Models that make many vectors for each page are good for search but not for groups.</p>
+<table>
+  <tr><th>Model</th><th>Use for groups</th><th>Notes</th></tr>
+  <tr><td>Qwen3-VL-Embedding-2B</td><td>Best single model</td><td>Text and images in one space. In 7.2: 0.92 recall@1 with text, 0.88 with the image only. Tested on a GPU server. Not tested on the Mac.</td></tr>
+  <tr><td>Qwen3-Embedding-0.6B and Mistral-Multimodal-Embed-1B</td><td>Works on the Mac now</td><td>One text vector and one image vector, joined with equal weight. Used in the trial below.</td></tr>
+  <tr><td>SigLIP 2</td><td>Image vector, alternative</td><td>Open weights. Often named as the open default for images. Not tested.</td></tr>
+  <tr><td>Qwen3-Embedding-4B or 8B</td><td>Better text vector</td><td>Same family as the search model. Larger and slower.</td></tr>
+  <tr><td>Nemotron ColEmbed V2, ColQwen, colnomic-embed-multimodal</td><td>Not recommended</td><td>Best in the ViDoRe page-search benchmark, but they make many vectors for each image.</td></tr>
+  <tr><td>jina-embeddings v4 and v5</td><td>Examine the license first</td><td>Some weights are for non-commercial use only.</td></tr>
+</table>
+<h4>Tools for groups, names and the map</h4>
+<ul>
+  <li><b>BERTopic</b>: groups (UMAP and HDBSCAN), group names from words or from a language model, and counts by time (<code>topics_over_time</code>).</li>
+  <li><b>Apple Embedding Atlas</b> (MIT license): an interactive map in the browser, with zoom, filters, charts and a table (<a href="#atlas">usage below</a>).</li>
+  <li><b>A static HTML page</b>: thumbnails at their map position. No more software is necessary. Sufficient for some hundred screenshots.</li>
+</ul>
+<h4>Trial on a private library</h4>
+<p>The method was tried on 68 personal screenshots, on the Mac, in about one minute. The results stay on the Mac. They are not in this repository.</p>
+<ul>
+  <li>HDBSCAN found only 2 groups, because 68 points are too few. A fixed number of groups (8, average-linkage clustering) gave groups with clear subjects.</li>
+  <li>The screenshots with no text went into one group only because of the image vector. Without the image, these screenshots have no position.</li>
+  <li>The counts by month showed clear changes, for example one subject that grew from 1 to 24 screenshots in three months.</li>
+  <li>With few screenshots, a trend is a small number of counts. Use it to see interests, not for statistics.</li>
+</ul>
+<h4 id="atlas">Embedding Atlas usage</h4>
+<p>Embedding Atlas 0.26 was tested on the Mac with the synthetic images of 7.1. It can make its own vectors, but then it uses only one model for one column. To keep the text and the image together, make the vectors and the map position before, and give them to Embedding Atlas in a Parquet table.</p>
+<ol>
+  <li>Make a Parquet table with one row for each screenshot. Use these columns:
+    <ul>
+      <li><code>text</code>: the OCR text.</li>
+      <li><code>image</code>: a small JPEG of the screenshot, as <code>{"bytes": ...}</code>.</li>
+      <li><code>x</code>, <code>y</code>: the UMAP position.</li>
+      <li><code>group</code>: the group name. <code>month</code>: the month in the form 2026-11.</li>
+    </ul>
+  </li>
+  <li>Start the tool. Use <code>--duckdb server</code>, so that the data stays in the local process:
+<pre><code>uvx --from embedding-atlas embedding-atlas shots.parquet \
+    --text text --image image --x x --y y --duckdb server</code></pre>
+  </li>
+  <li>Open <code>http://localhost:5055</code>. Set <b>Color</b> to <code>group</code>.</li>
+</ol>
+<p>Results of the test:</p>
+<ul>
+  <li>The map shows one dot for each screenshot. Move the pointer on a dot to see the text, the group, the month and a small image.</li>
+  <li>The grid view below the map shows a card with the image for each selected screenshot.</li>
+  <li>The tool makes a chart for each column, for example the number of screenshots in each group. Select a bar to filter the map and the table. Select an area on the map to filter the charts. This shows which interests belong to which months.</li>
+  <li>The map does not show the images as thumbnails. The static HTML page does.</li>
+  <li>The default database (<code>--duckdb wasm</code>) runs in the browser. In a headless browser it did not finish to load. <code>--duckdb server</code> worked.</li>
+  <li><code>--export-application</code> writes a standalone web page with all the data. Personal screenshots are in it: keep it on the Mac. Do not publish it.</li>
+</ul>
+
 <h2 id="troubleshooting">8. Troubleshooting</h2>
 <table>
   <tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr>
@@ -420,6 +482,7 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
   <li>The PhotoKit identifier is made from the file name (<code>&lt;UUID&gt;/L0/001</code>). This format is not documented by Apple.</li>
   <li>The app colors are fixed for a dark theme.</li>
   <li>The app waits while a search runs. The first search takes about 10 seconds.</li>
+  <li>Next step: groups of similar screenshots, with names and counts by month (<a href="#clustering">7.4</a>).</li>
 </ul>
 
 <h2 id="reference">10. Reference</h2>
@@ -446,6 +509,10 @@ cd review &amp;&amp; cargo test</code></pre>
   <li><a href="https://developers.cloudflare.com/workers-ai/models/clairic/">Cloudflare Workers AI: Clairic model page</a></li>
   <li><a href="https://huggingface.co/mlx-community/GLM-OCR-bf16">GLM-OCR (MLX build) on Hugging Face</a></li>
   <li><a href="https://ghostty.org/docs/config/reference">Ghostty configuration reference</a></li>
+  <li><a href="https://arxiv.org/pdf/2601.04720">Qwen3-VL-Embedding paper</a></li>
+  <li><a href="https://huggingface.co/blog/QuentinJG/introducing-vidore-v3">ViDoRe V3 benchmark</a></li>
+  <li><a href="https://maartengr.github.io/BERTopic/getting_started/topicsovertime/topicsovertime.html">BERTopic: topics over time</a></li>
+  <li><a href="https://apple.github.io/embedding-atlas/">Apple Embedding Atlas</a></li>
 </ul>
 
 <h2 id="contributing">11. Contributing</h2>
