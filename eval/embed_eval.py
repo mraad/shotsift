@@ -1,8 +1,9 @@
 """Run from eval/. Does a search find the right screenshot? Scores queries.txt against one text per page.
-Usage: embed_eval.py ENGINE [DOCS]   DOCS: truth (default), a results/<model> folder, or img (api only)
+Usage: embed_eval.py ENGINE [DOCS]   DOCS: truth (default), a results/<model> folder, or img (image embeddings)
 ENGINE: keyword                 word overlap weighted by rarity (the baseline)
         st:<hf model>           sentence-transformers on this Mac:
                                 uv run --with sentence-transformers python embed_eval.py st:Qwen/Qwen3-Embedding-0.6B
+                                image models (e.g. mistralai/Mistral-Multimodal-Embed-1B) also take DOCS=img
         api:<model>@<base_url>  OpenAI-compatible /v1/embeddings (vLLM --runner pooling)
 Prints recall@1 (right page ranked first), MRR (mean of 1/rank) and the misses."""
 import base64, json, math, sys, time, urllib.request
@@ -11,6 +12,8 @@ from score import words
 
 INSTRUCT = "Instruct: Given a search query, retrieve the screenshot text that answers it\nQuery: "
 eng, docs_dir = sys.argv[1], Path(sys.argv[2] if len(sys.argv) > 2 else "truth")
+if "qwen" not in eng.lower():
+    INSTRUCT = ""  # the instruction is Qwen3-Embedding's query format; other models take the plain query
 docs = sorted(docs_dir.glob("*.png" if docs_dir.name == "img" else "*.txt"))
 names = [d.stem for d in docs]
 queries = [l.split("\t") for l in Path("queries.txt").read_text().splitlines() if l and not l.startswith("#")]
@@ -37,10 +40,11 @@ if eng == "keyword":
     rank = lambda q: [sum(idf[w] for w in words(q) if w in b) for b in bags]
 elif eng.startswith("st:"):
     from sentence_transformers import SentenceTransformer
-    m = SentenceTransformer(eng[3:])
-    dv = m.encode([d.read_text() for d in docs])
-    t = time.time()  # model load not timed
-    dv = m.encode([d.read_text() for d in docs])
+    m = SentenceTransformer(eng[3:], trust_remote_code=True)
+    inputs = [str(d) if d.suffix == ".png" else d.read_text() for d in docs]  # an image path embeds the image
+    m.encode(inputs[:1])
+    t = time.time()  # model load and warm-up not timed
+    dv = m.encode(inputs)
     rank = lambda q: (lambda qv: [cos(qv, v) for v in dv])(m.encode(INSTRUCT + q))
 elif eng.startswith("api:"):
     dv = api([d if d.suffix == ".png" else d.read_text() for d in docs])

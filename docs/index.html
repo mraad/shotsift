@@ -34,7 +34,7 @@
   <li><a href="#installation">Installation</a></li>
   <li><a href="#configuration">Configuration</a></li>
   <li><a href="#usage">Usage</a></li>
-  <li><a href="#results">Results</a> (<a href="#ocr-comparison">OCR model comparison</a>, <a href="#search-comparison">search by meaning</a>)</li>
+  <li><a href="#results">Results</a> (<a href="#ocr-comparison">OCR model comparison</a>, <a href="#search-comparison">search by meaning</a>, <a href="#test-process">test process</a>)</li>
   <li><a href="#troubleshooting">Troubleshooting</a></li>
   <li><a href="#limitations">Limitations and next steps</a></li>
   <li><a href="#reference">Reference</a></li>
@@ -265,7 +265,7 @@ export CLOUDFLARE_AUTH_TOKEN=...
 <p>Review app, measured on 40 screenshots of 1170 × 2532 px: one image change uses about 24 ms of CPU. This is 14 ms decode, 2 ms protocol setup, and 7 ms first render.</p>
 
 <h3 id="ocr-comparison">7.1 OCR model comparison</h3>
-<p>This test compares the two scanner engines with nine other models. The test ran on 2026-12-01. The scanner can use any of the nine other models that a server such as vLLM serves, through <code>--ocr remote</code> (section 5).</p>
+<p>This test compares the two scanner engines with nine other models. The test ran on 2026-12-01 and again on 2026-12-02 (<a href="#test-process">7.3</a>). The scanner can use any of the nine other models that a server such as vLLM serves, through <code>--ocr remote</code> (section 5).</p>
 <h4>Test method</h4>
 <ul>
   <li>The test set is 10 synthetic screenshots in <code>eval/</code>. Headless Chrome made them from HTML pages, so the correct text is known. No personal screenshots were used.</li>
@@ -278,19 +278,20 @@ export CLOUDFLARE_AUTH_TOKEN=...
 <h4>Results</h4>
 <table>
   <tr><th>Model</th><th>Size</th><th>Word F1</th><th>Time for each image</th><th>Notes</th></tr>
-  <tr><td>Qwen3.8-Flash-Next (NVFP4)</td><td>114 GB files</td><td>0.987</td><td>2.2 s</td><td>Not better than Qwen3.6. It uses almost all Spark memory.</td></tr>
+  <tr><td>Qwen3.8-Flash-Next (NVFP4)</td><td>114 GB files</td><td>0.985</td><td>1.1 s †</td><td>Not better than Qwen3.6. It uses almost all Spark memory (2.2 s for each image on the Spark).</td></tr>
   <tr><td>Muse-Glimmer-30B (NVFP4)</td><td>30B</td><td>0.987</td><td>19.8 s</td><td>Reasoning cannot be turned off. Too slow for a scan.</td></tr>
   <tr><td><b>Qwen3.6-35B-A3B (NVFP4)</b></td><td>35B, 3B active</td><td><b>0.986</b></td><td><b>1.3 s</b></td><td>Best balance of accuracy and speed. All Arabic and emoji are correct.</td></tr>
   <tr><td>dots.mocr</td><td>3B</td><td>0.973</td><td>1.9 s</td><td>OCR model. All Arabic is correct. Dropped 4 of 5 emoji.</td></tr>
   <tr><td><b>OvisOCR3</b></td><td>0.8B</td><td><b>0.972</b></td><td><b>0.9 s</b></td><td>OCR model. Fastest model in vLLM. All Arabic is correct. Dropped all emoji.</td></tr>
-  <tr><td>Nemotron 3.5 Super VL (NVFP4)</td><td>120B, 12B active</td><td>0.962</td><td>5.4 s</td><td>Speculative decoding was off: with it on, the server did not start. One Arabic word is wrong.</td></tr>
+  <tr><td>Nemotron 3.5 Super VL (NVFP4)</td><td>120B, 12B active</td><td>0.962</td><td>1.1 s †</td><td>Speculative decoding was off: with it on, the server did not start. One Arabic word is wrong. 5.4 s for each image on the Spark.</td></tr>
   <tr><td>PaddleOCR-VL-1.6</td><td>0.9B</td><td>0.962</td><td>20.5 s *</td><td>OCR model. One Arabic mark is wrong.</td></tr>
-  <tr><td>Nemotron Nano 12B v2 VL (NVFP4)</td><td>12B</td><td>0.953</td><td>3.8 s</td><td>Left out the Arabic line. Dropped all emoji.</td></tr>
+  <tr><td>Nemotron Nano 12B v2 VL (NVFP4)</td><td>12B</td><td>0.951</td><td>3.9 s</td><td>Left out the Arabic line. Dropped all emoji.</td></tr>
   <tr><td>GLM-OCR (scanner default)</td><td>0.9B</td><td>0.948</td><td>1.0 s</td><td>Mac. Wrote a different Arabic sentence that is not in the image. Changed 🗺️ to 🌍.</td></tr>
-  <tr><td>Apple Vision (<code>--ocr vision</code>)</td><td>built in</td><td>0.921</td><td>0.08 s</td><td>Mac. Arabic is wrong. Read some characters wrong ("5G" as "SG").</td></tr>
-  <tr><td>Nemotron 3.5 Parse</td><td>2.7 GB files</td><td>0.907</td><td>0.5 s *</td><td>Document parser. All Arabic is correct, but table cells join ("Iced$13.00"), emoji are dropped, and it added an empty table to one chat.</td></tr>
+  <tr><td>Apple Vision (<code>--ocr vision</code>)</td><td>built in</td><td>0.920</td><td>0.08 s</td><td>Mac. Arabic is wrong. Read some characters wrong ("5G" as "SG").</td></tr>
+  <tr><td>Nemotron 3.5 Parse</td><td>2.7 GB files</td><td>0.927</td><td>0.5 s *</td><td>Document parser. All Arabic is correct, but table cells join ("Iced$13.00") and emoji are dropped.</td></tr>
 </table>
 <p>* These models did not start in the vLLM build above. They ran in Hugging Face Transformers without vLLM, so their time is not comparable with the other models. PaddleOCR-VL ran on the full screenshot without its layout step.</p>
+<p>† These models ran again on GPU servers with stock vLLM, not on the Spark (<a href="#test-process">7.3</a>). Their time is not comparable with the Spark times.</p>
 <h4>Findings</h4>
 <ul>
   <li>Large general models (Qwen3.6, Qwen3.8, Muse-Glimmer) read almost all the text correctly. The small differences between them are in the scoring, not in the text.</li>
@@ -311,7 +312,7 @@ python3 score.py</code></pre>
 <p><code>eval/serve.sh</code> starts a vLLM container on a GPU computer. <code>PROMPT</code> and <code>EXTRA</code> change the request for each model (see <code>run.py</code>). OvisOCR3 needs its <code>prompts/plain_ocr.txt</code> as <code>PROMPT</code>. dots.mocr needs <code>PROMPT="Extract the text content from this image."</code>. The outputs of this test are in <code>eval/results/</code>.</p>
 
 <h3 id="search-comparison">7.2 Search by meaning (embedding test)</h3>
-<p>This test shows if an embedding model can find a screenshot from a question in your own words. The review app uses the Mac model for its search (<a href="#usage">6.3</a>). The test ran on 2026-12-02.</p>
+<p>This test shows if an embedding model can find a screenshot from a question in your own words. The review app uses the Mac model for its search (<a href="#usage">6.3</a>). The test ran on 2026-12-02. The test process is in <a href="#test-process">7.3</a>.</p>
 <h4>Test method</h4>
 <ul>
   <li>The documents are the 10 synthetic screenshots of <a href="#ocr-comparison">7.1</a>. Each search compares a query with the text of each screenshot.</li>
@@ -320,28 +321,77 @@ python3 score.py</code></pre>
 </ul>
 <h4>Results</h4>
 <table>
-  <tr><th>Search</th><th>Runs on</th><th>Correct text</th><th>Qwen3.6 OCR</th><th>GLM-OCR</th><th>Apple Vision</th></tr>
-  <tr><td>Keyword match (baseline)</td><td>Mac</td><td>0.68 / 0.728</td><td>0.68 / 0.728</td><td>0.68 / 0.728</td><td>0.64 / 0.708</td></tr>
-  <tr><td>Qwen3-Embedding-0.6B</td><td>Mac (sentence-transformers)</td><td>0.88 / 0.910</td><td>0.92 / 0.950</td><td>0.88 / 0.918</td><td>0.84 / 0.875</td></tr>
-  <tr><td>Qwen3-VL-Embedding-2B</td><td>DGX Spark (vLLM)</td><td>0.92 / 0.960</td><td>0.92 / 0.960</td><td>0.92 / 0.948</td><td>0.88 / 0.928</td></tr>
+  <tr><th>Search</th><th>Runs on</th><th>Correct text</th><th>Qwen3.6 OCR</th><th>GLM-OCR</th><th>Apple Vision</th><th>Image, no OCR</th></tr>
+  <tr><td>Keyword match (baseline)</td><td>Mac</td><td>0.68 / 0.728</td><td>0.68 / 0.728</td><td>0.68 / 0.728</td><td>0.64 / 0.708</td><td>–</td></tr>
+  <tr><td>Qwen3-Embedding-0.6B</td><td>Mac (sentence-transformers)</td><td>0.88 / 0.920</td><td>0.92 / 0.950</td><td>0.88 / 0.918</td><td>0.84 / 0.875</td><td>–</td></tr>
+  <tr><td>Qwen3-VL-Embedding-2B</td><td>GPU server (vLLM)</td><td>0.92 / 0.953</td><td>0.92 / 0.960</td><td>0.88 / 0.928</td><td>0.88 / 0.928</td><td>0.88 / 0.921</td></tr>
+  <tr><td>Mistral-Multimodal-Embed-1B (Clipstral)</td><td>Mac (sentence-transformers)</td><td>0.32 / 0.540</td><td>0.64 / 0.715</td><td>0.64 / 0.726</td><td>0.52 / 0.624</td><td><b>0.92 / 0.937</b></td></tr>
 </table>
-<p>Each cell is recall@1 / MRR. Qwen3-VL-Embedding-2B can also embed the screenshot image with no OCR. On the images it scored 0.88 / 0.923.</p>
+<p>Each cell is recall@1 / MRR. "Image, no OCR" compares the query with the screenshot image directly.</p>
 <h4>Findings</h4>
 <ul>
-  <li>Both embedding models are much better than a keyword match. The keyword match fails on all queries that do not share a word with the screenshot.</li>
-  <li>The model on the Mac is almost as good as the model on the Spark. Use it to keep the text on the Mac. It needs 1 second for the full test.</li>
+  <li>The two Qwen models are much better than a keyword match on text. The keyword match fails on all queries that do not share a word with the screenshot.</li>
+  <li>Qwen3-Embedding-0.6B on the Mac is almost as good as Qwen3-VL-Embedding-2B on a GPU server. Use it to keep the text on the Mac. It needs 1 second for the full test.</li>
+  <li>Mistral-Multimodal-Embed-1B (Clipstral) is the best model on images: it finds screenshots with no OCR. It is not good on text: on OCR text it is below the keyword match. Its text encoder is made to match captions with pictures, not text with text.</li>
+  <li>On the real screenshots of one user (68 images, on the Mac, not in the repository), Clipstral put the correct screenshot first for 4 of 5 test queries and needed 7 seconds for all images. Search on Qwen3.6 OCR text with Qwen3-Embedding-0.6B put the correct screenshot first for 5 of 5.</li>
+  <li>Thus Clipstral can help only for screenshots that have little text, for example photos and diagrams. It does not replace OCR and text search. shotsift does not use it.</li>
   <li>Better OCR gives better search. Apple Vision text gave the lowest scores with all three methods.</li>
   <li>The most difficult queries are in English for text in other languages, for example "doctor appointment on Thursday" for an Arabic line.</li>
 </ul>
-<p class="caution">The test has only 10 documents and 25 queries. One query changes recall@1 by 0.04. Do not use these numbers to select between the two embedding models.</p>
+<p class="caution">The test has only 10 documents and 25 queries. One query changes recall@1 by 0.04. Do not use these numbers to select between the two Qwen models.</p>
 <h4>Do the test again</h4>
 <pre><code>cd eval
 python3 embed_eval.py keyword                    # baseline; add results/MODEL to search OCR output
 uv run --with sentence-transformers python embed_eval.py st:Qwen/Qwen3-Embedding-0.6B
+uv run --with "sentence-transformers[image]" --with opencv-python-headless \
+  python embed_eval.py st:mistralai/Mistral-Multimodal-Embed-1B img      # also: truth, results/MODEL
 NAME=shotsift-emb PORT=8002 ./serve.sh Qwen/Qwen3-VL-Embedding-2B --runner pooling \
   --gpu-memory-utilization 0.15 --max-model-len 8192   # on the GPU computer
 python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img</code></pre>
 <p><code>serve.sh</code> runs vLLM offline. Download a model first with <code>get.sh MODEL</code> on the GPU computer.</p>
+
+<h3 id="test-process">7.3 Test process</h3>
+<p>This section tells how the tests in 7.1 and 7.2 were made and run again. Use it to repeat the tests or to add a model.</p>
+<h4>Test data rules</h4>
+<ul>
+  <li>Use only synthetic screenshots. Make each one from an HTML page in <code>eval/pages/</code>, so the correct text is known.</li>
+  <li>Use only invented names, numbers and addresses. Do not use the name of a real person, not even a first name. The repository is public.</li>
+  <li>Do not put personal screenshots, their text or their file names in the repository, the documentation or a pull request. Do the real-data checks on the Mac and keep the results out of version control.</li>
+</ul>
+<p>On 2026-12-02 a chat page had a real first name. The name was changed to an invented name. The two chat images were made again and all 11 models ran again on all 10 images. The scores in 7.1 and 7.2 are from that run.</p>
+<h4>Computers</h4>
+<table>
+  <tr><th>Computer</th><th>Software</th><th>Used for</th></tr>
+  <tr><td>Mac with Apple Silicon</td><td><code>uv</code>, MLX, sentence-transformers</td><td>Apple Vision, GLM-OCR, Qwen3-Embedding-0.6B, Mistral-Multimodal-Embed-1B</td></tr>
+  <tr><td>NVIDIA DGX Spark (GB10, 121 GB, ARM)</td><td>vLLM community image <code>eugr/spark-vllm-b12x:nightly-20261015</code></td><td>Qwen3.6, OvisOCR3, Muse-Glimmer, dots.mocr, Nemotron Nano; Parse and PaddleOCR-VL in Transformers</td></tr>
+  <tr><td>GPU servers with RTX PRO 6000 Blackwell (96 GB each, x86)</td><td>stock vLLM nightly image <code>vllm/vllm-openai:nightly</code> (0.35)</td><td>Qwen3.8-Flash (4 GPUs), Nemotron Super VL (2 GPUs), Qwen3-VL-Embedding-2B</td></tr>
+</table>
+<p>The community image is for ARM only. On x86, use the stock vLLM image. Stock vLLM 0.27 did not know the Qwen3.8 and Super VL architectures. The nightly image (0.35) knows them.</p>
+<h4>Procedure</h4>
+<ol>
+  <li>Change or add a page in <code>eval/pages/</code>. Run <code>./render.sh</code> to make the images and the correct text. To keep the other images the same, make only the images that changed.</li>
+  <li>On the GPU computer, download the model: <code>get.sh MODEL</code>. <code>serve.sh</code> runs vLLM offline and does not download.</li>
+  <li>Start the model: <code>serve.sh MODEL [vLLM options]</code>. Set <code>IMG</code> for a different vLLM image. Set <code>NAME</code> and <code>PORT</code> to run a second model at the same time. The script stops when the server is ready.</li>
+  <li>Run <code>python3 run.py "vlm:MODEL@http://HOST:8001"</code>. If the port cannot be reached from the Mac, copy <code>eval/</code> to the GPU computer and run it there with <code>localhost</code>.</li>
+  <li>Rename the output folder in <code>results/</code> to the model name. <code>run.py</code> writes the engine name percent-encoded, for example <code>/</code> as <code>%2F</code>.</li>
+  <li>Run <code>python3 score.py</code> and <code>python3 embed_eval.py</code>. Update the tables in 7.1 and 7.2.</li>
+  <li>Compare the new outputs of the images that did not change with the old outputs (<code>git diff results/</code>). If they are the same, the run repeats the earlier setup.</li>
+</ol>
+<h4>Results of the repeat check</h4>
+<ul>
+  <li>Apple Vision, GLM-OCR, Qwen3.6, OvisOCR3, dots.mocr, PaddleOCR-VL and Parse gave the same text as before for the 8 images that did not change.</li>
+  <li>Muse-Glimmer and Nemotron Nano changed some words on other images. Their output is not fully repeatable. The change in F1 is 0.002 or less.</li>
+  <li>Qwen3.8 and Super VL ran on a different computer and vLLM version. Their text is almost the same. Qwen3.8 added some Markdown marks.</li>
+  <li>The repeat run found an error in <code>parse_run.py</code>: it removed line breaks, "#" and "+". The script now removes only Parse control tokens of the form <code>&lt;...&gt;</code>.</li>
+</ul>
+<h4>Several GPUs</h4>
+<p>Use all the GPUs of a server, but not all models can be split in the same way:</p>
+<ul>
+  <li>Qwen3.8-Flash: tensor parallelism (<code>--tensor-parallel-size</code>) fails ("in features size is not multiple of 16"). Use pipeline parallelism: <code>--pipeline-parallel-size 4</code>.</li>
+  <li>Nemotron Super VL: pipeline parallelism is not supported. With tensor or data parallelism, the FlashInfer autotuner on each GPU selected different kernels, and the server stopped ("Autotune group plan mismatch"). Use <code>--tensor-parallel-size 2 --no-enable-flashinfer-autotune</code>.</li>
+</ul>
+<h4>Models with their own code</h4>
+<p>Some models load Python code from Hugging Face (<code>trust_remote_code</code>), for example Parse, PaddleOCR-VL and Mistral-Multimodal-Embed-1B. Before you run such a model, examine its code for commands, network calls and pickle loading. The code of Mistral-Multimodal-Embed-1B was examined on 2026-12-02 and had none of these.</p>
 
 <h2 id="troubleshooting">8. Troubleshooting</h2>
 <table>

@@ -71,7 +71,7 @@ faster but worse at reading stylised text:
 ```
 
 How do these engines compare with larger models? On 10 synthetic test screenshots, GLM-OCR scored
-0.948 word F1 and Apple Vision 0.921. Qwen3.6-35B-A3B on a DGX Spark scored 0.986 at 1.3 s per image.
+0.948 word F1 and Apple Vision 0.920. Qwen3.6-35B-A3B on a DGX Spark scored 0.986 at 1.3 s per image.
 GLM-OCR also wrote an Arabic sentence that was not in the image. The full comparison of 11 models is in
 section 7.1 of [`docs/index.html`](docs/index.html#ocr-comparison), and you can re-run it from `eval/`.
 

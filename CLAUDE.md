@@ -24,7 +24,8 @@ uv run --with pillow --with ocrmac python -m unittest test_screenshots_to_json -
 uv run --with pillow --with ocrmac python -m unittest test_screenshots_to_json.Main.test_interrupted_run_keeps_previous_output
 uv run --with pillow --with ocrmac --with mlx-vlm --with pyright pyright screenshots_to_json.py
 
-# OCR model comparison (run inside eval/; docs section 7.1). Synthetic images only, never personal screenshots.
+# OCR model comparison (run inside eval/; docs 7.1, process in 7.3). Synthetic images only, never personal screenshots;
+# invented names only in eval/pages (the repo is public).
 python3 score.py                # re-score saved outputs in results/
 python3 run.py "vlm:MODEL@http://HOST:8001"   # any OpenAI-compatible server; serve.sh starts vLLM on a GPU box
 python3 embed_eval.py keyword [results/MODEL]  # search test (docs 7.2); also st:<hf model> (Mac) or api:MODEL@URL
