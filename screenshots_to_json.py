@@ -112,11 +112,11 @@ def remote_ocr(path: Path) -> str:
             choice = json.load(r)["choices"][0]
         text = choice["message"]["content"].strip()
         if choice.get("finish_reason") == "length":  # a cut-off prefix must not pass as the full text...
-            lines = text.splitlines()
-            kept = [l for i, l in enumerate(lines) if i == 0 or l != lines[i - 1]]
-            if len(kept) > len(lines) // 2:  # ...unless the model was looping on one line (e.g. a watermark)
+            lines = text.splitlines()[:-1]  # the last line may be cut mid-word
+            run = next((i for i in range(len(lines) - 1, 0, -1) if lines[i - 1] != lines[i]), 0)
+            if not lines or len(lines) - run <= len(lines) // 2:  # ...unless it ends looping on one line (a watermark)
                 raise RuntimeError(f"OCR output cut off at max_tokens ({REMOTE_MAX_TOKENS})")
-            text = "\n".join(kept)
+            text = "\n".join(lines[:run + 1])
         return "" if NO_TEXT.fullmatch(text) else text  # a placeholder sentence is not screenshot text
     except urllib.error.HTTPError as e:  # keep the server's explanation
         raise RuntimeError(f"HTTP {e.code}: {e.read().decode(errors='replace')[:500]}") from e
@@ -214,8 +214,9 @@ def photos_screenshots(since: date | None):
 
     for k in range(assets.count()):
         a = assets.objectAtIndex_(k)
-        when = datetime.fromtimestamp(a.creationDate().timeIntervalSince1970()).date()
-        if since and when < since:
+        d = a.creationDate() or a.modificationDate()  # both nullable in PhotoKit
+        when = datetime.fromtimestamp(d.timeIntervalSince1970()).date() if d else None
+        if since and (when is None or when < since):
             continue
         yield str(a.localIdentifier()), when, functools.partial(download, a)
 
@@ -281,7 +282,9 @@ def main() -> None:
                     path.write_bytes(download())
                     local = on_disk.get(pid.split("/")[0])
                     entry = {"file": str(local or ""), "photos_id": pid, "detected_by": "photokit-screenshot",
-                             "taken": when.isoformat(), "text": ocr(path, args.ocr), "thumb": thumbnail(path)}
+                             "text": ocr(path, args.ocr), "thumb": thumbnail(path)}
+                    if when:
+                        entry["taken"] = when.isoformat()
                     if args.clairic:
                         try:  # a Clairic failure must not throw away the OCR text
                             entry["fields"] = clairic(path, entry["text"])
@@ -293,17 +296,24 @@ def main() -> None:
 
         # A remote server answers several requests at once; local engines run one at a time.
         with ThreadPoolExecutor(8 if args.ocr == "remote" else 1) as pool:
+            def collect(shot: dict | None, err: str) -> None:
+                if shot:
+                    results.append(shot)
+                    print(f"{shot['detected_by']:20} {shot['file'] or shot['photos_id']}", file=sys.stderr)
+                else:
+                    pid, _, msg = err.partition(": ")
+                    errors.append({"file": pid, "error": msg})
+                    print(f"{'error':20} {pid}", file=sys.stderr)
+            jobs = [pool.submit(from_photos, item) for item in (photos_screenshots(args.since) if args.photos else ())]
+            i = 0
             try:
-                for shot, err in pool.map(from_photos, photos_screenshots(args.since) if args.photos else ()):
-                    if shot:
-                        results.append(shot)
-                        print(f"{shot['detected_by']:20} {shot['file'] or shot['photos_id']}", file=sys.stderr)
-                    else:
-                        pid, _, msg = err.partition(": ")
-                        errors.append({"file": pid, "error": msg})
-                        print(f"{'error':20} {pid}", file=sys.stderr)
-            except BaseException:
-                pool.shutdown(cancel_futures=True)  # Ctrl-C: stop queued work, keep what finished
+                for i, job in enumerate(jobs):  # in order: oldest first
+                    collect(*job.result())
+            except BaseException:  # Ctrl-C: stop queued work, but keep every result that already finished
+                pool.shutdown(cancel_futures=True)
+                for job in jobs[i:]:
+                    if job.done() and not job.cancelled():
+                        collect(*job.result())
                 raise
         done = True
     finally:  # Ctrl-C still saves what finished, but never over the last complete output

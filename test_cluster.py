@@ -73,6 +73,8 @@ class Cluster(unittest.TestCase):
         import base64
         self.assertEqual(cluster.thumbnail({"file": "", "thumb": base64.b64encode(stored).decode()}), stored)
         self.assertIsNone(cluster.thumbnail({"file": str(f)}))
+        f.write_bytes(b"not an image")  # a file Pillow cannot read falls back to the stored thumbnail
+        self.assertEqual(cluster.thumbnail({"file": str(f), "thumb": base64.b64encode(stored).decode()}), stored)
 
     def test_names_fall_back_when_no_word_is_left(self):
         self.assertEqual(cluster.names(["12 34", "56"], np.array([0, 1])), {0: "group 1", 1: "group 2"})

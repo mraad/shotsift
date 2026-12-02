@@ -55,9 +55,12 @@ def thumbnail(s: dict) -> bytes | None:
     if not s["file"] or not f.exists():
         return base64.b64decode(s["thumb"]) if s.get("thumb") else None
     from PIL import Image
-    with Image.open(f) as im:
-        im = im.convert("RGB"); im.thumbnail((160, 160)); b = io.BytesIO(); im.save(b, "JPEG", quality=70)
-    return b.getvalue()
+    try:
+        with Image.open(f) as im:
+            im = im.convert("RGB"); im.thumbnail((160, 160)); b = io.BytesIO(); im.save(b, "JPEG", quality=70)
+        return b.getvalue()
+    except Exception:  # e.g. a HEIC original Pillow cannot read
+        return base64.b64decode(s["thumb"]) if s.get("thumb") else None
 
 
 def write_map(path: Path, rows: list[dict]) -> None:
