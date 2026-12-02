@@ -102,17 +102,19 @@ leaves the old file alone. A folder that doesn't exist stops the scan before any
 | --- | --- |
 | `↑` `↓` or `k` `j` | Move up and down the list |
 | `g` / `G` (or `Home` / `End`) | Jump to the first or last screenshot |
-| `Space` / `PgDn`, `PgUp` | Scroll the text |
+| `PgDn`, `PgUp` | Scroll the text |
+| `Space` | Mark or unmark for deletion, then go to the next screenshot (`Esc` in the full list clears all marks) |
 | `o` | Open the full-size image in Preview |
 | `/` | Search by meaning, for example "where to eat pizza" (Esc shows all again) |
-| `d` | Move the photo to Photos' Recently Deleted (asks you first) |
-| `q` (or `Esc` when not searching) | Quit |
+| `d` | Move the marked photos (or the selected one) to Photos' Recently Deleted; macOS asks once |
+| `q` (or `Esc` with no search open and nothing marked) | Quit |
 
 ### Deleting
 
 Deleting is safe and you can undo it:
 
-- `d` asks for confirmation in the app, then macOS asks again.
+- macOS asks you to confirm every delete; no app can skip that dialog. Mark many photos with `Space`
+  and press `d` once, and you confirm them all in one dialog.
 - The photo goes to **Recently Deleted** in Photos, so you can restore it there for 30 days. Deleting
   goes through Photos itself, so iCloud and your other devices stay in sync.
 - The app never changes `screenshots.json`, so you keep the text of deleted screenshots and can still
