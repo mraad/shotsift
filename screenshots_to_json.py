@@ -186,7 +186,8 @@ def main() -> None:
                 if not is_shot:
                     skipped += 1
                     continue
-                entry: dict = {"file": str(path), "detected_by": reason, "text": ocr(path, args.ocr)}
+                # the date is stored because the file can be deleted later; cluster.py counts by month from it
+                entry: dict = {"file": str(path), "detected_by": reason, "taken": taken(path).isoformat(), "text": ocr(path, args.ocr)}
             except Exception as e:
                 errors.append({"file": str(path), "error": str(e)})
                 print(f"{'error':20} {path}", file=sys.stderr)

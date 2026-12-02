@@ -98,7 +98,10 @@ def main() -> None:
     texts = [shots[i]["text"] for i in keep]
     labels = group(X, k)
     label_names = names(texts, labels)
-    months = [taken(Path(shots[i]["file"])).strftime("%Y-%m") if Path(shots[i]["file"]).exists() else "" for i in keep]
+    def month(s: dict) -> str:  # stored date first: the photo may be deleted; older JSON files have no "taken"
+        f = Path(s["file"])
+        return s["taken"][:7] if s.get("taken") else taken(f).strftime("%Y-%m") if f.exists() else ""
+    months = [month(shots[i]) for i in keep]
     xy = np.asarray(UMAP(n_neighbors=min(8, len(keep) - 1), min_dist=0.3, metric="cosine", random_state=0).fit_transform(X))
     rows = [{"n": i + 1, "text": t, "month": m, "label": int(l), "group": label_names[l], "x": float(p[0]), "y": float(p[1]),
              "image": thumbnail(Path(shots[i]["file"]))}

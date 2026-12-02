@@ -473,7 +473,7 @@ mod tests {
     fn parses_python_output_and_labels() {
         // Shape written by screenshots_to_json.py, including a Clairic error and a missing text.
         let json = r#"{"ocr": "glm", "screenshots": [
-            {"file": "a.png", "detected_by": "filename", "text": "\n  9:41 \n<\n·DUU\n Hello world \nmore"},
+            {"file": "a.png", "detected_by": "filename", "taken": "2026-11-14", "text": "\n  9:41 \n<\n·DUU\n Hello world \nmore"},
             {"file": "b.png", "detected_by": "exif-usercomment", "text": "", "fields": {"error": "HTTP 400"}}
         ], "errors": [{"file": "c.jpg", "error": "bad"}], "photos_skipped": 3}"#;
         let r: Report = serde_json::from_str(json).unwrap();
