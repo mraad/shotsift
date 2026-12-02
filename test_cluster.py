@@ -41,7 +41,7 @@ class Cluster(unittest.TestCase):
         coffee = next(g for g in got["groups"] if "coffee" in g["name"])
         code = next(g for g in got["groups"] if "python" in g["name"])
         self.assertEqual(coffee["screenshots"], [0, 1, 2, 3, 4])
-        self.assertEqual(coffee["by_month"], {"2026-10": 2, "2026-11": 2})  # the deleted one has no date
+        self.assertEqual(coffee["by_month"], {"2026-10": 2, "2026-11": 2})  # the deleted one has no stored date
         self.assertEqual(code["by_month"], {"2026-10": 0, "2026-11": 6})
         page = src.with_suffix(".map.html").read_text()
         self.assertEqual(page.count("<img"), 10)  # 11 with text, one photo deleted
@@ -49,6 +49,20 @@ class Cluster(unittest.TestCase):
         t = pq.read_table(src.with_suffix(".atlas.parquet")).to_pylist()
         self.assertEqual(len(t), 11)
         self.assertLess(max(len(r["image"]["bytes"] or b"") for r in t), 20_000)  # thumbnails stay small
+
+    def test_stored_date_counts_after_the_photo_is_deleted(self):
+        d = Path(tempfile.mkdtemp())
+        src, vecs = library(d)
+        data = json.loads(src.read_text())
+        data["screenshots"][1]["taken"] = "2026-10-15"
+        Path(data["screenshots"][1]["file"]).unlink()
+        src.write_text(json.dumps(data))
+        with mock.patch("search.text_vectors", return_value=vecs), \
+             mock.patch("sentence_transformers.SentenceTransformer"), \
+             mock.patch.object(sys, "argv", ["x", str(src), "--groups", "2"]):
+            cluster.main()
+        coffee = next(g for g in json.loads(src.with_suffix(".clusters.json").read_text())["groups"] if "coffee" in g["name"])
+        self.assertEqual(coffee["by_month"], {"2026-10": 3, "2026-11": 2})
 
     def test_names_fall_back_when_no_word_is_left(self):
         self.assertEqual(cluster.names(["12 34", "56"], np.array([0, 1])), {0: "group 1", 1: "group 2"})

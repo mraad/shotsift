@@ -200,6 +200,7 @@ export CLOUDFLARE_AUTH_TOKEN=...
     {
       "file": "/Users/you/Pictures/Photos Library.photoslibrary/originals/0/&lt;UUID&gt;.png",
       "detected_by": "exif-usercomment",
+      "taken": "2026-11-14",
       "text": "First line\nSecond line",
       "fields": {"app": "...", "title": "...", "urls": [], "dates": [], "amounts": []}
     }
@@ -207,6 +208,7 @@ export CLOUDFLARE_AUTH_TOKEN=...
   "errors": [{"file": "/path/broken.jpg", "error": "cannot identify image file"}],
   "photos_skipped": 51
 }</code></pre>
+<p><code>taken</code> is the capture date (EXIF, else the file date). The JSON keeps it, so <code>cluster.py</code> can count a screenshot by month after you delete the photo. Files made by older versions do not have it.</p>
 <p>The <code>fields</code> key is present only with <code>--clairic</code>. If Clairic fails, <code>fields</code> contains <code>{"error": "..."}</code> and the OCR text stays.</p>
 
 <h3>6.3 Review the screenshots</h3>

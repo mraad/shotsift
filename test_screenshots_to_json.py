@@ -55,6 +55,7 @@ class Main(unittest.TestCase):
         got = json.loads(out.read_text())
         self.assertEqual([Path(e["file"]).name for e in got["screenshots"]], ["real.png"])
         self.assertEqual(got["screenshots"][0]["text"], "hello")  # OCR kept despite Clairic error
+        self.assertEqual(got["screenshots"][0]["taken"], s2j.date.today().isoformat())  # no EXIF: file time
         self.assertEqual(got["screenshots"][0]["fields"], {"error": "HTTP 400: bad field"})
         self.assertEqual([Path(e["file"]).name for e in got["errors"]], ["broken.jpg"])
         self.assertEqual(got["photos_skipped"], 1)

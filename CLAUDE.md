@@ -39,7 +39,7 @@ cargo install --path .          # the Shotsift.app launcher runs ~/.cargo/bin/sh
 
 ## Architecture that spans files
 
-- **JSON contract**: `{ocr, screenshots: [{file, detected_by, text, fields?}], errors, photos_skipped}`. Python writes it (`main()` in the script). Rust reads it (`Report`/`Shot` in `review/src/main.rs`, `serde(default)` on optional keys). Change both sides together, plus the Rust parse test and the docs.
+- **JSON contract**: `{ocr, screenshots: [{file, detected_by, taken, text, fields?}], errors, photos_skipped}` (`taken` = ISO capture date, kept for month counts after deletion; absent in older files). Python writes it (`main()` in the script). Rust reads it (`Report`/`Shot` in `review/src/main.rs`, `serde(default)` on optional keys). Change both sides together, plus the Rust parse test and the docs.
 - **The review app never writes the JSON.** The user requires that OCR text survives photo deletion. "In Photos / deleted" state is recomputed at startup from PhotoKit (`photos::library_state`, one batched fetch) and kept in `Shot.in_photos` (`serde(skip)`).
 - **Photos library rules**:
   - The scanner skips everything inside `*.photoslibrary` except `originals/`.
