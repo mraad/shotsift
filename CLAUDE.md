@@ -47,6 +47,7 @@ cargo install --path .          # the Shotsift.app launcher runs ~/.cargo/bin/sh
   - Photos already in Recently Deleted still have files on disk, so a scan still picks them up.
 - **Scanner safety**: a missing folder exits before any write. An interrupted run writes `<out>.partial.json` so the previous output is never overwritten. The default `-o` is resolved next to the script, not the current folder.
 - **OCR**: `ocr(path, engine)`. GLM-OCR (`mlx-community/GLM-OCR-bf16`) is imported lazily and loaded once via `functools.cache`. `remote` (`remote_ocr`) posts to any OpenAI-compatible server from `SHOTSIFT_OCR_URL`/`SHOTSIFT_OCR_MODEL`; never hard-code a host, the repo is public. Tests mock `ocr`, `clairic` and `urlopen`, so no model or network is needed.
+- **Search**: `/` in the TUI starts `../search.py <json> --serve` (path fixed at build time via `CARGO_MANIFEST_DIR`): query lines in, JSON `[[index, score], ...]` lines out, model loaded once. Embeddings cache in `<json>.embeddings.npz` (gitignored, private like the JSON). The query blocks the UI.
 - **TUI loop**: it renders and decodes images only when no input is queued (`event::poll(ZERO)`), so held keys skip intermediate images. `select()` is cheap; `load_image()` does the decode.
 - **Look**: the Catppuccin Mocha palette is constants in `main.rs`. Every background is painted explicitly so Ghostty's `background-opacity-cells` turns the panels into glass. Use `card()` for all panels and dialogs.
 

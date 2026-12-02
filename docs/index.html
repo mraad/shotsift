@@ -224,9 +224,21 @@ export CLOUDFLARE_AUTH_TOKEN=...
   <tr><td>PgUp</td><td>Scroll the text up 10 lines</td></tr>
   <tr><td><code>o</code></td><td>Open the full image in Preview</td></tr>
   <tr><td><code>d</code></td><td>Delete the screenshot from Photos (see <a href="#delete">6.4</a>)</td></tr>
-  <tr><td><code>q</code> or Esc</td><td>Quit</td></tr>
+  <tr><td><code>/</code></td><td>Search by meaning (see below)</td></tr>
+  <tr><td>Esc</td><td>After a search: show all screenshots again. Else: quit.</td></tr>
+  <tr><td><code>q</code></td><td>Quit</td></tr>
 </table>
 <p>The header shows the position, the detection rule, the OCR engine, and the Photos status. The status is <em>in Photos</em> or <em>deleted from Photos</em>.</p>
+<h4>Search by meaning</h4>
+<ol>
+  <li>Push <code>/</code>.</li>
+  <li>Type what you look for in your own words, for example <code>where to eat pizza</code>.</li>
+  <li>Push Enter. The list shows the 10 screenshots that match best, best first. The numbers stay the same as in the full list.</li>
+  <li>Push Esc to show all screenshots again.</li>
+</ol>
+<p>The search uses <code>search.py</code> and the model Qwen3-Embedding-0.6B on your Mac (<a href="#search-comparison">7.2</a>). The screenshot text does not leave the Mac. The first search downloads the model (about 1.2 GB) one time and loads it, so it takes about 10 seconds. The app waits during this time. The next searches take less than 2 seconds. <code>search.py</code> keeps the embeddings in <code>&lt;name&gt;.embeddings.npz</code> next to the JSON file.</p>
+<p class="caution">The embeddings file is made from your screenshot text. Keep it private, as you keep the JSON file. The repository ignores it.</p>
+<p>You can also search from the terminal: <code>./search.py file.json "what did parking cost"</code>.</p>
 
 <h3 id="delete">6.4 Delete a screenshot from Photos</h3>
 <p class="warning">Do not remove files from the <code>.photoslibrary</code> folder with Finder or a shell. This damages the library, and iCloud does not get the change.</p>
@@ -299,7 +311,7 @@ python3 score.py</code></pre>
 <p><code>eval/serve.sh</code> starts a vLLM container on a GPU computer. <code>PROMPT</code> and <code>EXTRA</code> change the request for each model (see <code>run.py</code>). OvisOCR3 needs its <code>prompts/plain_ocr.txt</code> as <code>PROMPT</code>. dots.mocr needs <code>PROMPT="Extract the text content from this image."</code>. The outputs of this test are in <code>eval/results/</code>.</p>
 
 <h3 id="search-comparison">7.2 Search by meaning (embedding test)</h3>
-<p>This test shows if an embedding model can find a screenshot from a question in your own words. The scanner and the review app do not use embeddings yet. The test ran on 2026-12-02.</p>
+<p>This test shows if an embedding model can find a screenshot from a question in your own words. The review app uses the Mac model for its search (<a href="#usage">6.3</a>). The test ran on 2026-12-02.</p>
 <h4>Test method</h4>
 <ul>
   <li>The documents are the 10 synthetic screenshots of <a href="#ocr-comparison">7.1</a>. Each search compares a query with the text of each screenshot.</li>
@@ -357,7 +369,7 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
   <li>The <code>--clairic</code> path is not tested against the live API. The response format is not confirmed.</li>
   <li>The PhotoKit identifier is made from the file name (<code>&lt;UUID&gt;/L0/001</code>). This format is not documented by Apple.</li>
   <li>The app colors are fixed for a dark theme.</li>
-  <li>The review app cannot search yet. An embedding model on the Mac finds screenshots by meaning (<a href="#search-comparison">7.2</a>). It is a possible next step.</li>
+  <li>The app waits while a search runs. The first search takes about 10 seconds.</li>
 </ul>
 
 <h2 id="reference">10. Reference</h2>

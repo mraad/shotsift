@@ -104,8 +104,9 @@ leaves the old file alone. A folder that doesn't exist stops the scan before any
 | `g` / `G` (or `Home` / `End`) | Jump to the first or last screenshot |
 | `Space` / `PgDn`, `PgUp` | Scroll the text |
 | `o` | Open the full-size image in Preview |
+| `/` | Search by meaning, for example "where to eat pizza" (Esc shows all again) |
 | `d` | Move the photo to Photos' Recently Deleted (asks you first) |
-| `q` or `Esc` | Quit |
+| `q` (or `Esc` when not searching) | Quit |
 
 ### Deleting
 
@@ -133,7 +134,8 @@ jq -r '.screenshots[] | select(.text | test("invoice"; "i")) | .file' screenshot
 A keyword search misses questions in your own words, such as "what did parking cost". An embedding
 model finds those too: on the test screenshots, Qwen3-Embedding-0.6B on the Mac put the right screenshot
 first for 88% of the queries, against 68% for keywords. See section 7.2 of
-[`docs/index.html`](docs/index.html#search-comparison).
+[`docs/index.html`](docs/index.html#search-comparison). Press `/` in the review app to search this way, or run
+`./search.py screenshots.json "what did parking cost"`. It runs on your Mac; the first search downloads a 1.2 GB model.
 
 Each entry looks like this:
 
@@ -153,8 +155,9 @@ With `--clairic`, each screenshot is sent to Cloudflare Workers AI
 the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_AUTH_TOKEN` environment variables. The option has not yet
 been tested against the live API.
 
-The output JSON holds the text of your screenshots. Treat it as private and keep it out of version
-control.
+The output JSON holds the text of your screenshots, and search saves embeddings made from that text in
+`<name>.embeddings.npz`. Search runs on your Mac. Treat both files as private and keep them out of version
+control (`.gitignore` already does).
 
 shotsift is not affiliated with Cloudflare. "Clairic" refers only to their API.
 
