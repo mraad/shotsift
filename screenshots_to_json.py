@@ -22,6 +22,7 @@ import base64
 import functools
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -80,6 +81,9 @@ def glm():
 REMOTE_ENV = ("SHOTSIFT_OCR_URL", "SHOTSIFT_OCR_MODEL")
 REMOTE_PROMPT = ("Transcribe all text visible in this screenshot exactly as written, in reading order, "
                  "one line per line of text. Output only the text.")
+# A model's whole answer for a screenshot without text, e.g. "There is no text in the image." or "No text was found."
+NO_TEXT = re.compile(r"(there (is|are) |there's )?no (visible |readable |legible )?text( (was|is))?"
+                     r"( (found|visible|detected|present))?( in (the|this) (image|screenshot))?\.?", re.I)
 
 
 def remote_ocr(path: Path) -> str:
@@ -98,7 +102,8 @@ def remote_ocr(path: Path) -> str:
             choice = json.load(r)["choices"][0]
         if choice.get("finish_reason") == "length":  # a cut-off prefix must not pass as the full text
             raise RuntimeError("OCR output cut off at max_tokens (4096)")
-        return choice["message"]["content"].strip()
+        text = choice["message"]["content"].strip()
+        return "" if NO_TEXT.fullmatch(text) else text  # a placeholder sentence is not screenshot text
     except urllib.error.HTTPError as e:  # keep the server's explanation
         raise RuntimeError(f"HTTP {e.code}: {e.read().decode(errors='replace')[:500]}") from e
 

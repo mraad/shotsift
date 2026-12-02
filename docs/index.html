@@ -78,7 +78,7 @@
   <tr><th>Engine</th><th>Setting</th><th>Type</th><th>Runs on</th></tr>
   <tr><td>GLM-OCR (default)</td><td><code>--ocr glm</code></td><td>Vision-language model, 0.9B parameters, MIT license. Model: <code>mlx-community/GLM-OCR-bf16</code>.</td><td>Apple GPU, through MLX (Apple's machine-learning framework) and <code>mlx-vlm</code>.</td></tr>
   <tr><td>Apple Vision</td><td><code>--ocr vision</code></td><td>macOS built-in text recognition, through the <code>ocrmac</code> package.</td><td>macOS frameworks.</td></tr>
-  <tr><td>Remote model</td><td><code>--ocr remote</code></td><td>Any vision-language model on a server with an OpenAI-compatible API, for example vLLM. Recommended model: Qwen3.6-35B-A3B (<a href="#ocr-comparison">7.1</a>).</td><td>A GPU computer that you run, through the network. Set the server with <code>SHOTSIFT_OCR_URL</code> and <code>SHOTSIFT_OCR_MODEL</code> (<a href="#configuration">5.2</a>).</td></tr>
+  <tr><td>Remote model</td><td><code>--ocr remote</code></td><td>Any vision-language model on a server with an OpenAI-compatible API, for example vLLM. Recommended model: Qwen3.6-35B-A3B (<a href="#ocr-comparison">7.1</a>). If the model answers only that the screenshot has no text, the scanner stores empty text.</td><td>A GPU computer that you run, through the network. Set the server with <code>SHOTSIFT_OCR_URL</code> and <code>SHOTSIFT_OCR_MODEL</code> (<a href="#configuration">5.2</a>).</td></tr>
 </table>
 <p>The scanner loads the GLM-OCR model one time for each run. It limits the model output to 4096 tokens for each image.</p>
 

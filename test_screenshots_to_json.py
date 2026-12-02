@@ -91,6 +91,11 @@ class Main(unittest.TestCase):
              mock.patch.object(s2j.urllib.request, "urlopen", return_value=reply), \
              self.assertRaisesRegex(RuntimeError, "cut off"):
             s2j.ocr(p, "remote")
+        for said, want in [("There is no text in the image.", ""), ("No text was found.", ""), ("no visible text", ""),
+                           ("No text was found. Retry?", "No text was found. Retry?")]:  # only a whole-answer placeholder
+            reply.read.return_value = json.dumps({"choices": [{"message": {"content": said}}]}).encode()
+            with mock.patch.dict("os.environ", env), mock.patch.object(s2j.urllib.request, "urlopen", return_value=reply):
+                self.assertEqual(s2j.ocr(p, "remote"), want, said)
 
     def test_interrupted_run_keeps_previous_output(self):
         d = Path(tempfile.mkdtemp())
