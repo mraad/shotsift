@@ -39,10 +39,10 @@ cargo install --path .          # the Shotsift.app launcher runs ~/.cargo/bin/sh
 
 ## Architecture that spans files
 
-- **JSON contract**: `{ocr, screenshots: [{file, detected_by, taken, text, fields?}], errors, photos_skipped}` (`taken` = ISO capture date, kept for month counts after deletion; absent in older files). Python writes it (`main()` in the script). Rust reads it (`Report`/`Shot` in `review/src/main.rs`, `serde(default)` on optional keys). Change both sides together, plus the Rust parse test and the docs.
+- **JSON contract**: `{ocr, screenshots: [{file, detected_by, taken, text, fields?, photos_id?, thumb?}], errors, photos_skipped}` (`taken` = ISO capture date, kept for month counts after deletion; absent in older files. `--photos` adds `photos_id` and a base64 `thumb`, and `file` is "" when the original is iCloud-only). Python writes it (`main()` in the script). Rust reads it (`Report`/`Shot` in `review/src/main.rs`, `serde(default)` on optional keys). Change both sides together, plus the Rust parse test and the docs.
 - **The review app never writes the JSON.** The user requires that OCR text survives photo deletion. "In Photos / deleted" state is recomputed at startup from PhotoKit (`photos::library_state`, one batched fetch) and kept in `Shot.in_photos` (`serde(skip)`).
 - **Photos library rules**:
-  - The scanner skips everything inside `*.photoslibrary` except `originals/`.
+  - The scanner skips everything inside `*.photoslibrary` except `originals/`. With `--photos` it lists library screenshots through PhotoKit instead (`photos_screenshots`, pyobjc), downloads iCloud-only originals to a temp dir, OCRs and deletes them; the app uses `photos_id` (`Shot::key`) and falls back to `thumb` for the preview.
   - Rust derives the PhotoKit id from the file name as `<UUID>/L0/001` (`photos.rs::local_id`). This format is undocumented.
   - Delete only through `PHAssetChangeRequest::deleteAssets`. Never remove files inside the library, because that corrupts it and iCloud never sees the change.
   - Photos already in Recently Deleted still have files on disk, so a scan still picks them up.

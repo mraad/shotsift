@@ -14,6 +14,7 @@ use std::{
     time::Duration,
 };
 
+use base64::Engine;
 use image::ImageReader;
 use ratatui::{
     Frame,
@@ -54,12 +55,23 @@ struct Shot {
     #[serde(default)]
     text: String,
     fields: Option<serde_json::Value>, // only present with --clairic
+    /// PhotoKit id, written by `--photos`; `file` is empty when the original is only in iCloud.
+    photos_id: Option<String>,
+    /// Small base64 JPEG, written by `--photos`: the preview when the original is not on this Mac.
+    thumb: Option<String>,
     /// Some(true) in Photos, Some(false) deleted, None not a Photos-library file. Filled at startup.
     #[serde(skip)]
     in_photos: Option<bool>,
 }
 
 /// List label: first OCR line with 3+ letters, skipping clocks ("3:02") and icon debris ("<", "·DUU").
+impl Shot {
+    /// What PhotoKit is asked with: the stored id, else the file path (photos::local_id derives the id).
+    fn key(&self) -> &str {
+        self.photos_id.as_deref().unwrap_or(&self.file)
+    }
+}
+
 fn label(s: &Shot) -> String {
     let wordy = |l: &&str| l.chars().filter(|c| c.is_alphabetic()).count() >= 3 && !l.starts_with('·');
     let line = s.text.lines().map(str::trim).find(wordy).unwrap_or("(no text)");
@@ -178,11 +190,20 @@ impl App {
             return;
         }
         self.image_for = Some(i);
-        self.image = ImageReader::open(&self.shots[i].file)
+        let shot = &self.shots[i];
+        let full = ImageReader::open(&shot.file)
             .map_err(|e| e.to_string())
             .and_then(|r| r.with_guessed_format().map_err(|e| e.to_string()))
-            .and_then(|r| r.decode().map_err(|e| e.to_string()))
-            .map(|img| self.picker.new_resize_protocol(img));
+            .and_then(|r| r.decode().map_err(|e| e.to_string()));
+        // Original deleted or only in iCloud: show the scanner's thumbnail instead.
+        let img = full.or_else(|e| match &shot.thumb {
+            Some(t) => base64::engine::general_purpose::STANDARD
+                .decode(t)
+                .map_err(|e| e.to_string())
+                .and_then(|b| image::load_from_memory(&b).map_err(|e| e.to_string())),
+            None => Err(if shot.file.is_empty() { "Only in iCloud, and no thumbnail".into() } else { e }),
+        });
+        self.image = img.map(|img| self.picker.new_resize_protocol(img));
     }
 
     /// Index into `shots` of the selected list row.
@@ -194,7 +215,7 @@ impl App {
     /// Move the photos to Recently Deleted. The JSON file is never written by this app,
     /// so the OCR text for a deleted photo stays available.
     fn delete(&mut self, which: &[usize]) {
-        let files: Vec<&str> = which.iter().map(|&i| self.shots[i].file.as_str()).collect();
+        let files: Vec<&str> = which.iter().map(|&i| self.shots[i].key()).collect();
         // One PhotoKit change: all photos go, or none (cancelled, no access). On failure keep state and marks.
         self.status = Some(match photos::delete(&files) {
             Ok(moved) => {
@@ -223,7 +244,7 @@ impl App {
 
         // Header: brand left, context chips right.
         f.render_widget(Line::from(vec!["◆ ".fg(ACCENT), "Shotsift".fg(TEXT).bold()]), header);
-        let name = Path::new(&shot.file).file_name().map_or(shot.file.clone(), |n| n.to_string_lossy().into());
+        let name = Path::new(&shot.file).file_name().map_or(shot.key().to_string(), |n| n.to_string_lossy().into());
         let chips = [
             self.hits.as_ref().map(|(q, h)| chip(format!("search · {q} · {} hits", h.len()), GOOD)),
             (!self.marked.is_empty()).then(|| chip(format!("{} marked", self.marked.len()), DANGER)),
@@ -337,7 +358,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Must run after entering the alternate screen, before reading events.
     let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
     let mut shots = report.screenshots;
-    let states = photos::library_state(&shots.iter().map(|s| s.file.as_str()).collect::<Vec<_>>());
+    let states = photos::library_state(&shots.iter().map(|s| s.key()).collect::<Vec<_>>());
     for (shot, state) in shots.iter_mut().zip(states) {
         shot.in_photos = state;
     }
@@ -414,6 +435,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 },
                 KeyCode::PageDown => app.scroll = app.scroll.saturating_add(10),
                 KeyCode::PageUp => app.scroll = app.scroll.saturating_sub(10),
+                KeyCode::Char('o') if !Path::new(&app.shots[i].file).is_file() => {
+                    app.status = Some(("The original is not on this Mac (only in iCloud, or deleted). Open it in Photos.".into(), MUTED));
+                }
                 KeyCode::Char('o') => {
                     // macOS `open` shows the full-size image in Preview; a failure is not worth crashing for.
                     let _ = Command::new("open").arg(&app.shots[i].file).spawn();
@@ -460,7 +484,7 @@ mod tests {
 
     #[test]
     fn delete_targets_marked_first_then_current() {
-        let shot = |in_photos| Shot { file: String::new(), detected_by: String::new(), text: String::new(), fields: None, in_photos };
+        let shot = |in_photos| Shot { file: String::new(), detected_by: String::new(), text: String::new(), fields: None, photos_id: None, thumb: None, in_photos };
         let shots = vec![shot(Some(true)), shot(Some(true)), shot(Some(false)), shot(None)];
         assert_eq!(delete_targets(&shots, &BTreeSet::new(), 1), Ok(vec![1]));
         assert_eq!(delete_targets(&shots, &BTreeSet::from([0, 1]), 3), Ok(vec![0, 1])); // marks win over the selection
@@ -474,11 +498,14 @@ mod tests {
         // Shape written by screenshots_to_json.py, including a Clairic error and a missing text.
         let json = r#"{"ocr": "glm", "screenshots": [
             {"file": "a.png", "detected_by": "filename", "taken": "2026-11-14", "text": "\n  9:41 \n<\n·DUU\n Hello world \nmore"},
-            {"file": "b.png", "detected_by": "exif-usercomment", "text": "", "fields": {"error": "HTTP 400"}}
+            {"file": "b.png", "detected_by": "exif-usercomment", "text": "", "fields": {"error": "HTTP 400"}},
+            {"file": "", "photos_id": "0A1B2C3D-0000-4000-8000-0123456789AB/L0/001", "detected_by": "photokit-screenshot", "text": "x", "thumb": "AAAA"}
         ], "errors": [{"file": "c.jpg", "error": "bad"}], "photos_skipped": 3}"#;
         let r: Report = serde_json::from_str(json).unwrap();
         assert_eq!(r.ocr, "glm");
-        assert_eq!(r.screenshots.len(), 2);
+        assert_eq!(r.screenshots.len(), 3);
+        assert_eq!(r.screenshots[2].key(), "0A1B2C3D-0000-4000-8000-0123456789AB/L0/001"); // iCloud-only: PhotoKit id
+        assert_eq!(r.screenshots[0].key(), "a.png");
         assert_eq!(label(&r.screenshots[0]), "Hello world"); // clock and icon debris skipped
         assert_eq!(label(&r.screenshots[1]), "(no text)");
         assert!(r.screenshots[1].fields.is_some());

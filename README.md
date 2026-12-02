@@ -92,6 +92,7 @@ SHOTSIFT_OCR_URL=http://gpu-host:8001 SHOTSIFT_OCR_MODEL=qwen3.6 \
 | `--ocr glm` / `vision` / `remote` | Choose the OCR engine. The default is `glm`. `remote` uses a vision model on a server you run (set `SHOTSIFT_OCR_URL` and `SHOTSIFT_OCR_MODEL`). |
 | `-o FILE` | Where to write the JSON. The default is `screenshots.json` next to the script. |
 | `--clairic` | Experimental: also pull typed fields out of each screenshot with Cloudflare's model (see [Privacy](#privacy)). |
+| `--photos` | Also read screenshots whose original is only in iCloud ("Optimize Mac Storage"). Each is downloaded through Photos and read; the JSON keeps its text and a ~3 KB thumbnail. Photos keeps the downloaded originals in its library until macOS needs the space ("Optimize Mac Storage" removes them again). |
 
 Your previous results are safe. If you stop a scan part-way, it writes `<name>.partial.json` and
 leaves the old file alone. A folder that doesn't exist stops the scan before anything is written.

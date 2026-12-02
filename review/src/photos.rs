@@ -10,7 +10,11 @@ use objc2_foundation::{NSArray, NSString};
 use objc2_photos::{PHAsset, PHAssetChangeRequest, PHFetchOptions, PHFetchResult, PHPhotoLibrary};
 
 /// PhotoKit local identifier for a library original: `.../originals/0/<UUID>.png` -> `<UUID>/L0/001`.
+/// An identifier the scanner stored (`photos_id`, iCloud-only screenshots) is passed through.
 fn local_id(file: &str) -> Option<String> {
+    if file.ends_with("/L0/001") && !file.starts_with('/') {
+        return Some(file.to_string());
+    }
     let path = Path::new(file);
     let in_library = path.components().any(|c| c.as_os_str().to_string_lossy().ends_with(".photoslibrary"));
     let stem = path.file_stem()?.to_str()?;
@@ -62,5 +66,6 @@ mod tests {
         assert_eq!(local_id(lib).as_deref(), Some("0A1B2C3D-0000-4000-8000-0123456789AB/L0/001"));
         assert_eq!(local_id("/Users/x/Pictures/Screenshots/Screenshot 2026-01-02 030405.png"), None);
         assert_eq!(local_id("/Users/x/Pictures/Photos Library.photoslibrary/originals/0/notauuid.png"), None);
+        assert_eq!(local_id("0A1B2C3D-0000-4000-8000-0123456789AB/L0/001").as_deref(), Some("0A1B2C3D-0000-4000-8000-0123456789AB/L0/001"));
     }
 }
