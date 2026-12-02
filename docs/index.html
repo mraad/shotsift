@@ -220,12 +220,13 @@ export CLOUDFLARE_AUTH_TOKEN=...
   <tr><td>↑ or <code>k</code></td><td>Previous screenshot</td></tr>
   <tr><td><code>g</code> or Home</td><td>First screenshot</td></tr>
   <tr><td><code>G</code> or End</td><td>Last screenshot</td></tr>
-  <tr><td>PgDn or Space</td><td>Scroll the text down 10 lines</td></tr>
+  <tr><td>PgDn</td><td>Scroll the text down 10 lines</td></tr>
   <tr><td>PgUp</td><td>Scroll the text up 10 lines</td></tr>
   <tr><td><code>o</code></td><td>Open the full image in Preview</td></tr>
-  <tr><td><code>d</code></td><td>Delete the screenshot from Photos (see <a href="#delete">6.4</a>)</td></tr>
+  <tr><td>Space</td><td>Mark or unmark the screenshot for deletion, then go to the next one (see <a href="#delete">6.4</a>)</td></tr>
+  <tr><td><code>d</code></td><td>Delete the marked screenshots from Photos. If no screenshot is marked, delete the selected screenshot (see <a href="#delete">6.4</a>)</td></tr>
   <tr><td><code>/</code></td><td>Search by meaning (see below)</td></tr>
-  <tr><td>Esc</td><td>After a search: show all screenshots again. Else: quit.</td></tr>
+  <tr><td>Esc</td><td>If screenshots are marked: remove all marks. After a search: show all screenshots again. Else: quit.</td></tr>
   <tr><td><code>q</code></td><td>Quit</td></tr>
 </table>
 <p>The header shows the position, the detection rule, the OCR engine, and the Photos status. The status is <em>in Photos</em> or <em>deleted from Photos</em>.</p>
@@ -240,15 +241,16 @@ export CLOUDFLARE_AUTH_TOKEN=...
 <p class="caution">The embeddings file is made from your screenshot text. Keep it private, as you keep the JSON file. The repository ignores it.</p>
 <p>You can also search from the terminal: <code>./search.py file.json "what did parking cost"</code>.</p>
 
-<h3 id="delete">6.4 Delete a screenshot from Photos</h3>
+<h3 id="delete">6.4 Delete screenshots from Photos</h3>
 <p class="warning">Do not remove files from the <code>.photoslibrary</code> folder with Finder or a shell. This damages the library, and iCloud does not get the change.</p>
 <ol>
-  <li>Select the screenshot.</li>
-  <li>Push <code>d</code>. A dialog opens.</li>
-  <li>Push <code>y</code> to continue. Push any other key to cancel.</li>
-  <li>In the macOS dialog, confirm the deletion.</li>
+  <li>Select a screenshot. Push Space to mark it. The app goes to the next screenshot, so you can push Space again to mark the next one. A marked screenshot has a red dot. The header shows the number of marked screenshots.</li>
+  <li>To remove a mark, select the screenshot and push Space again. To remove all marks, push Esc.</li>
+  <li>Push <code>d</code>. If no screenshot is marked, <code>d</code> deletes only the selected screenshot.</li>
+  <li>macOS shows one dialog for all the screenshots. Confirm the deletion in it, or cancel it.</li>
 </ol>
-<p>The photo moves to Recently Deleted. The list shows the item crossed out. The JSON file does not change, so the OCR text stays available.</p>
+<p>The app does not show a dialog of its own. The macOS dialog is the confirmation. macOS always shows this dialog when an app other than Photos deletes photos. An app cannot stop it. To confirm less often, mark many screenshots and delete them together.</p>
+<p>The photos move to Recently Deleted. The list shows them crossed out. The JSON file does not change, so the OCR text stays available.</p>
 <p>iCloud storage becomes free when Recently Deleted is emptied, or after 30 days. To free it immediately, open Photos, select Recently Deleted, and select Delete All.</p>
 
 <h2 id="results">7. Results</h2>
@@ -439,7 +441,7 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
 <h3>10.2 Tests</h3>
 <pre><code>uv run --with pillow --with ocrmac python -m unittest test_screenshots_to_json -v
 cd review &amp;&amp; cargo test</code></pre>
-<p>The scanner tests cover the detection rules, the capture date, the Photos library filter, error handling, the Clairic failure path, and interrupted runs. The OCR engines are replaced by test doubles. The Rust tests cover JSON parsing, list labels, and the PhotoKit identifier.</p>
+<p>The scanner tests cover the detection rules, the capture date, the Photos library filter, error handling, the Clairic failure path, and interrupted runs. The OCR engines are replaced by test doubles. The Rust tests cover JSON parsing, list labels, the PhotoKit identifier, and which photos <code>d</code> deletes.</p>
 <h3>10.3 External links</h3>
 <ul>
   <li><a href="https://blog.cloudflare.com/clairic-extraction-model">Cloudflare blog: Clairic extraction model</a></li>

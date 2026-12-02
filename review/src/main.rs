@@ -5,6 +5,7 @@
 mod photos;
 
 use std::{
+    collections::BTreeSet,
     error::Error,
     fs,
     io::{BufRead, BufReader, Write},
@@ -20,7 +21,7 @@ use ratatui::{
     layout::{Constraint, Layout, Margin, Size},
     style::{Color, Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, BorderType, Clear, List, ListState, Padding, Paragraph, Scrollbar, ScrollbarState, Wrap},
+    widgets::{Block, BorderType, List, ListState, Padding, Paragraph, Scrollbar, ScrollbarState, Wrap},
 };
 use ratatui_image::{Resize, StatefulImage, picker::Picker, protocol::StatefulProtocol};
 use serde::Deserialize;
@@ -130,7 +131,8 @@ struct App {
     image: Result<StatefulProtocol, String>,
     /// Index the decoded `image` belongs to; decoding is deferred until input goes idle.
     image_for: Option<usize>,
-    confirm_delete: bool,
+    /// Shots marked with Space; `d` deletes them together (one macOS dialog).
+    marked: BTreeSet<usize>,
     status: Option<(String, Color)>,
 }
 
@@ -189,15 +191,19 @@ impl App {
         self.hits.as_ref().map_or(row, |(_, h)| h[row].0)
     }
 
-    /// Move the current photo to Recently Deleted. The JSON file is never written by this app,
+    /// Move the photos to Recently Deleted. The JSON file is never written by this app,
     /// so the OCR text for a deleted photo stays available.
-    fn delete_current(&mut self) {
-        let i = self.current();
-        self.status = Some(match photos::delete(&self.shots[i].file) {
-            Ok(()) => {
-                self.shots[i].in_photos = Some(false);
-                ("Moved to Recently Deleted in Photos. The OCR text stays in the JSON.".into(), GOOD)
-            }
+    fn delete(&mut self, which: &[usize]) {
+        let files: Vec<&str> = which.iter().map(|&i| self.shots[i].file.as_str()).collect();
+        let result = photos::delete(&files);
+        // Ask PhotoKit again: it knows which photos are really gone, also after a partial failure.
+        for (&i, state) in which.iter().zip(photos::library_state(&files)) {
+            self.shots[i].in_photos = state;
+        }
+        let gone = which.iter().filter(|&&i| self.shots[i].in_photos == Some(false)).count();
+        self.marked.retain(|i| self.shots[*i].in_photos == Some(true));
+        self.status = Some(match result {
+            Ok(()) => (format!("Moved {gone} to Recently Deleted in Photos. The OCR text stays in the JSON."), GOOD),
             Err(e) => (format!("Not deleted: {e}"), DANGER),
         });
     }
@@ -220,6 +226,7 @@ impl App {
         let name = Path::new(&shot.file).file_name().map_or(shot.file.clone(), |n| n.to_string_lossy().into());
         let chips = [
             self.hits.as_ref().map(|(q, h)| chip(format!("search · {q} · {} hits", h.len()), GOOD)),
+            (!self.marked.is_empty()).then(|| chip(format!("{} marked", self.marked.len()), DANGER)),
             Some(chip(format!("{} / {}", i + 1, self.shots.len()), TEXT)),
             Some(chip(shot.detected_by.clone(), INFO)),
             (!self.engine.is_empty()).then(|| chip(format!("ocr · {}", self.engine), ACCENT)),
@@ -242,7 +249,8 @@ impl App {
                 let s = &self.shots[n];
                 let text = Span::raw(label(s));
                 let text = if s.in_photos == Some(false) { text.fg(MUTED).crossed_out() } else { text };
-                Line::from(vec![format!("{:>2}  ", n + 1).fg(MUTED), text])
+                let mark = if self.marked.contains(&n) { "● ".fg(DANGER) } else { "  ".into() };
+                Line::from(vec![mark, format!("{:>2}  ", n + 1).fg(MUTED), text])
             })
             .collect();
         let title = if self.hits.is_some() { "Search results" } else { "Screenshots" };
@@ -303,28 +311,17 @@ impl App {
                 ("PgUp PgDn", "scroll"),
                 ("/", "search"),
                 ("o", "open in Preview"),
-                ("d", "delete from Photos"),
+                ("Space", "mark"),
+                ("d", if self.marked.is_empty() { "delete from Photos" } else { "delete marked" }),
                 ("q", "quit"),
             ];
-            let hints = if self.hits.is_some() { [&hints[..], &[("Esc", "all screenshots")]].concat() } else { hints.to_vec() };
+            let esc = if !self.marked.is_empty() { Some(("Esc", "clear marks")) } else { self.hits.as_ref().map(|_| ("Esc", "all screenshots")) };
+            let hints = [&hints[..], esc.as_slice()].concat();
             let spans: Vec<Span> =
                 hints.iter().flat_map(|(k, d)| [chip(k.to_string(), TEXT), format!(" {d}    ").fg(MUTED)]).collect();
             f.render_widget(Line::from(spans).centered(), footer);
         }
 
-        if self.confirm_delete {
-            let area = f.area().centered(Constraint::Length(64), Constraint::Length(9));
-            let dialog = card("Delete from Photos?", Some(DANGER));
-            let body = vec![
-                Line::from("Moves this photo to Recently Deleted (kept for 30 days)."),
-                Line::from("macOS asks you to confirm once more."),
-                Line::from("The OCR text stays in the JSON file.").fg(GOOD),
-                Line::from(""),
-                Line::from(vec![chip("y".into(), DANGER), " delete    ".fg(MUTED), chip("any other key".into(), TEXT), " cancel".fg(MUTED)]),
-            ];
-            f.render_widget(Clear, area);
-            f.render_widget(Paragraph::new(body).block(dialog), area);
-        }
     }
 }
 
@@ -349,7 +346,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         typing: None,
         hits: None,
         image_for: None,
-        confirm_delete: false,
+        marked: BTreeSet::new(),
         status: None,
         shots,
         engine: report.ocr,
@@ -389,15 +386,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 continue;
             }
-            if app.confirm_delete {
-                app.confirm_delete = false;
-                if key.code == KeyCode::Char('y') {
-                    terminal.draw(|f| app.draw(f))?; // close the dialog before macOS shows its own
-                    app.delete_current();
-                }
-                continue;
-            }
             match key.code {
+                KeyCode::Esc if !app.marked.is_empty() => app.marked.clear(),
                 KeyCode::Esc if app.hits.is_some() => {
                     app.hits = None;
                     app.select(i); // back to the full list, on the same screenshot
@@ -408,16 +398,31 @@ fn main() -> Result<(), Box<dyn Error>> {
                 KeyCode::Up | KeyCode::Char('k') if row > 0 => app.select(row - 1),
                 KeyCode::Home | KeyCode::Char('g') => app.select(0),
                 KeyCode::End | KeyCode::Char('G') => app.select(last),
-                KeyCode::PageDown | KeyCode::Char(' ') => app.scroll = app.scroll.saturating_add(10),
+                KeyCode::Char(' ') => {
+                    match app.shots[i].in_photos {
+                        Some(true) if !app.marked.remove(&i) => _ = app.marked.insert(i),
+                        Some(true) => {}
+                        Some(false) => app.status = Some(("Already deleted from Photos.".into(), MUTED)),
+                        None => app.status = Some(("Only photos inside the Photos library can be marked.".into(), MUTED)),
+                    }
+                    if row < last {
+                        app.select(row + 1); // mark a run of screenshots with repeated Space
+                    }
+                }
+                KeyCode::PageDown => app.scroll = app.scroll.saturating_add(10),
                 KeyCode::PageUp => app.scroll = app.scroll.saturating_sub(10),
                 KeyCode::Char('o') => {
                     // macOS `open` shows the full-size image in Preview; a failure is not worth crashing for.
                     let _ = Command::new("open").arg(&app.shots[i].file).spawn();
                 }
-                KeyCode::Char('d') => match app.shots[i].in_photos {
-                    Some(true) => app.confirm_delete = true,
-                    Some(false) => app.status = Some(("Already deleted from Photos.".into(), MUTED)),
-                    None => app.status = Some(("Only photos inside the Photos library can be deleted here.".into(), MUTED)),
+                KeyCode::Char('d') => match delete_targets(&app.shots, &app.marked, i) {
+                    Ok(which) => {
+                        // No dialog of our own: the macOS dialog that follows is the confirmation.
+                        app.status = Some((format!("Delete {} from Photos? Confirm in the macOS dialog.", which.len()), INFO));
+                        terminal.draw(|f| app.draw(f))?;
+                        app.delete(&which);
+                    }
+                    Err(msg) => app.status = Some((msg.into(), MUTED)),
                 },
                 _ => {}
             }
@@ -427,9 +432,31 @@ fn main() -> Result<(), Box<dyn Error>> {
     result
 }
 
+/// What `d` deletes: the marked shots, else the current one. Only photos still in the library.
+fn delete_targets(shots: &[Shot], marked: &BTreeSet<usize>, current: usize) -> Result<Vec<usize>, &'static str> {
+    if !marked.is_empty() {
+        return Ok(marked.iter().copied().filter(|&i| shots[i].in_photos == Some(true)).collect());
+    }
+    match shots[current].in_photos {
+        Some(true) => Ok(vec![current]),
+        Some(false) => Err("Already deleted from Photos."),
+        None => Err("Only photos inside the Photos library can be deleted here."),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delete_targets_marked_first_then_current() {
+        let shot = |in_photos| Shot { file: String::new(), detected_by: String::new(), text: String::new(), fields: None, in_photos };
+        let shots = vec![shot(Some(true)), shot(Some(true)), shot(Some(false)), shot(None)];
+        assert_eq!(delete_targets(&shots, &BTreeSet::new(), 1), Ok(vec![1]));
+        assert_eq!(delete_targets(&shots, &BTreeSet::from([0, 1]), 3), Ok(vec![0, 1])); // marks win over the selection
+        assert!(delete_targets(&shots, &BTreeSet::new(), 2).is_err());
+        assert!(delete_targets(&shots, &BTreeSet::new(), 3).is_err());
+    }
 
     #[test]
     fn parses_python_output_and_labels() {

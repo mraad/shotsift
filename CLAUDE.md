@@ -56,7 +56,7 @@ cargo install --path .          # the Shotsift.app launcher runs ~/.cargo/bin/sh
 
 - Headless: `tmux new-session -d -s t -x 200 -y 50 "shotsift file.json"`, then `tmux send-keys` and `capture-pane`. In tmux, ratatui-image's terminal query swallows the **first** key, so send a throwaway key first.
 - Real rendering needs Ghostty (kitty graphics). Confirm the Shotsift window is frontmost before sending keystrokes with osascript, or they land in another app.
-- **Never send `y` while the delete dialog is open.** It deletes a real photo from the user's library. Cancel with `n`.
+- **Never send `d` in a headless test.** It has no in-app dialog: it goes straight to the macOS dialog, and one confirm deletes real photos (all marked ones) from the user's library. Test marking with Space and clear it with Esc.
 
 ## Privacy and repo state
 

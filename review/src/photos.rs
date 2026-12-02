@@ -33,12 +33,13 @@ pub fn library_state(files: &[&str]) -> Vec<Option<bool>> {
     ids.into_iter().map(|id| id.map(|id| found.contains(&id))).collect()
 }
 
-/// Move the photo to Recently Deleted. Blocks until the user answers the macOS dialog.
-pub fn delete(file: &str) -> Result<(), String> {
-    let id = local_id(file).ok_or("not a Photos library photo")?;
-    let assets = fetch(&[id]);
+/// Move the photos to Recently Deleted in one change, so macOS asks once for all of them.
+/// Blocks until the user answers the macOS dialog. macOS always shows it: no API skips it.
+pub fn delete(files: &[&str]) -> Result<(), String> {
+    let ids: Vec<String> = files.iter().filter_map(|f| local_id(f)).collect();
+    let assets = fetch(&ids);
     if unsafe { assets.count() } == 0 {
-        return Err("already deleted from Photos".into());
+        return Err("no photo left to delete in Photos".into());
     }
     let change = RcBlock::new(move || unsafe { PHAssetChangeRequest::deleteAssets(ProtocolObject::from_ref(&*assets)) });
     unsafe { PHPhotoLibrary::sharedPhotoLibrary().performChangesAndWait_error(RcBlock::as_ptr(&change)) }
