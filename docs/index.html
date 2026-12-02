@@ -226,7 +226,7 @@ export CLOUDFLARE_AUTH_TOKEN=...
   <tr><td>Space</td><td>Mark or unmark the screenshot for deletion, then go to the next one (see <a href="#delete">6.4</a>)</td></tr>
   <tr><td><code>d</code></td><td>Delete the marked screenshots from Photos. If no screenshot is marked, delete the selected screenshot (see <a href="#delete">6.4</a>)</td></tr>
   <tr><td><code>/</code></td><td>Search by meaning (see below)</td></tr>
-  <tr><td>Esc</td><td>If screenshots are marked: remove all marks. After a search: show all screenshots again. Else: quit.</td></tr>
+  <tr><td>Esc</td><td>After a search: show all screenshots again (the marks stay). Else, if screenshots are marked: remove all marks. Else: quit.</td></tr>
   <tr><td><code>q</code></td><td>Quit</td></tr>
 </table>
 <p>The header shows the position, the detection rule, the OCR engine, and the Photos status. The status is <em>in Photos</em> or <em>deleted from Photos</em>.</p>
@@ -245,7 +245,8 @@ export CLOUDFLARE_AUTH_TOKEN=...
 <p class="warning">Do not remove files from the <code>.photoslibrary</code> folder with Finder or a shell. This damages the library, and iCloud does not get the change.</p>
 <ol>
   <li>Select a screenshot. Push Space to mark it. The app goes to the next screenshot, so you can push Space again to mark the next one. A marked screenshot has a red dot. The header shows the number of marked screenshots.</li>
-  <li>To remove a mark, select the screenshot and push Space again. To remove all marks, push Esc.</li>
+  <li>To remove a mark, select the screenshot and push Space again. To remove all marks, push Esc in the full list.</li>
+  <li>Marks stay when you search. If screenshots are marked, <code>d</code> deletes the marked screenshots, not the selected search result. The header shows the number of marked screenshots.</li>
   <li>Push <code>d</code>. If no screenshot is marked, <code>d</code> deletes only the selected screenshot.</li>
   <li>macOS shows one dialog for all the screenshots. Confirm the deletion in it, or cancel it.</li>
 </ol>

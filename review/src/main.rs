@@ -195,15 +195,15 @@ impl App {
     /// so the OCR text for a deleted photo stays available.
     fn delete(&mut self, which: &[usize]) {
         let files: Vec<&str> = which.iter().map(|&i| self.shots[i].file.as_str()).collect();
-        let result = photos::delete(&files);
-        // Ask PhotoKit again: it knows which photos are really gone, also after a partial failure.
-        for (&i, state) in which.iter().zip(photos::library_state(&files)) {
-            self.shots[i].in_photos = state;
-        }
-        let gone = which.iter().filter(|&&i| self.shots[i].in_photos == Some(false)).count();
-        self.marked.retain(|i| self.shots[*i].in_photos == Some(true));
-        self.status = Some(match result {
-            Ok(()) => (format!("Moved {gone} to Recently Deleted in Photos. The OCR text stays in the JSON."), GOOD),
+        // One PhotoKit change: all photos go, or none (cancelled, no access). On failure keep state and marks.
+        self.status = Some(match photos::delete(&files) {
+            Ok(()) => {
+                for &i in which {
+                    self.shots[i].in_photos = Some(false);
+                    self.marked.remove(&i);
+                }
+                (format!("Moved {} to Recently Deleted in Photos. The OCR text stays in the JSON.", which.len()), GOOD)
+            }
             Err(e) => (format!("Not deleted: {e}"), DANGER),
         });
     }
@@ -387,11 +387,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 continue;
             }
             match key.code {
-                KeyCode::Esc if !app.marked.is_empty() => app.marked.clear(),
                 KeyCode::Esc if app.hits.is_some() => {
                     app.hits = None;
-                    app.select(i); // back to the full list, on the same screenshot
+                    app.select(i); // back to the full list, on the same screenshot; marks stay
                 }
+                KeyCode::Esc if !app.marked.is_empty() => app.marked.clear(),
                 KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
                 KeyCode::Char('/') => app.typing = Some(String::new()),
                 KeyCode::Down | KeyCode::Char('j') if row < last => app.select(row + 1),
@@ -418,9 +418,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                 KeyCode::Char('d') => match delete_targets(&app.shots, &app.marked, i) {
                     Ok(which) => {
                         // No dialog of our own: the macOS dialog that follows is the confirmation.
-                        app.status = Some((format!("Delete {} from Photos? Confirm in the macOS dialog.", which.len()), INFO));
+                        let what = if app.marked.is_empty() { "the selected photo".into() } else { format!("{} marked photos", which.len()) };
+                        app.status = Some((format!("Delete {what} from Photos? Confirm in the macOS dialog."), INFO));
                         terminal.draw(|f| app.draw(f))?;
                         app.delete(&which);
+                        // Keys typed while the macOS dialog was open must not act now: a second `d` would delete the selection.
+                        while event::poll(Duration::ZERO)? {
+                            event::read()?;
+                        }
                     }
                     Err(msg) => app.status = Some((msg.into(), MUTED)),
                 },
@@ -435,7 +440,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// What `d` deletes: the marked shots, else the current one. Only photos still in the library.
 fn delete_targets(shots: &[Shot], marked: &BTreeSet<usize>, current: usize) -> Result<Vec<usize>, &'static str> {
     if !marked.is_empty() {
-        return Ok(marked.iter().copied().filter(|&i| shots[i].in_photos == Some(true)).collect());
+        let which: Vec<usize> = marked.iter().copied().filter(|&i| shots[i].in_photos == Some(true)).collect();
+        return if which.is_empty() { Err("No marked photo is still in Photos.") } else { Ok(which) };
     }
     match shots[current].in_photos {
         Some(true) => Ok(vec![current]),
@@ -456,6 +462,7 @@ mod tests {
         assert_eq!(delete_targets(&shots, &BTreeSet::from([0, 1]), 3), Ok(vec![0, 1])); // marks win over the selection
         assert!(delete_targets(&shots, &BTreeSet::new(), 2).is_err());
         assert!(delete_targets(&shots, &BTreeSet::new(), 3).is_err());
+        assert!(delete_targets(&shots, &BTreeSet::from([2]), 0).is_err()); // marks left, none still in Photos
     }
 
     #[test]

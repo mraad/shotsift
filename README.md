@@ -103,11 +103,11 @@ leaves the old file alone. A folder that doesn't exist stops the scan before any
 | `↑` `↓` or `k` `j` | Move up and down the list |
 | `g` / `G` (or `Home` / `End`) | Jump to the first or last screenshot |
 | `PgDn`, `PgUp` | Scroll the text |
-| `Space` | Mark or unmark for deletion, then go to the next screenshot (`Esc` clears all marks) |
+| `Space` | Mark or unmark for deletion, then go to the next screenshot (`Esc` in the full list clears all marks) |
 | `o` | Open the full-size image in Preview |
 | `/` | Search by meaning, for example "where to eat pizza" (Esc shows all again) |
 | `d` | Move the marked photos (or the selected one) to Photos' Recently Deleted; macOS asks once |
-| `q` (or `Esc` when not searching) | Quit |
+| `q` (or `Esc` with no search open and nothing marked) | Quit |
 
 ### Deleting
 
