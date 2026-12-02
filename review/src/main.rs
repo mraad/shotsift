@@ -197,12 +197,12 @@ impl App {
         let files: Vec<&str> = which.iter().map(|&i| self.shots[i].file.as_str()).collect();
         // One PhotoKit change: all photos go, or none (cancelled, no access). On failure keep state and marks.
         self.status = Some(match photos::delete(&files) {
-            Ok(()) => {
+            Ok(moved) => {
                 for &i in which {
                     self.shots[i].in_photos = Some(false);
                     self.marked.remove(&i);
                 }
-                (format!("Moved {} to Recently Deleted in Photos. The OCR text stays in the JSON.", which.len()), GOOD)
+                (format!("Moved {moved} to Recently Deleted in Photos. The OCR text stays in the JSON."), GOOD)
             }
             Err(e) => (format!("Not deleted: {e}"), DANGER),
         });
@@ -422,6 +422,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         // No dialog of our own: the macOS dialog that follows is the confirmation.
                         let what = if app.marked.is_empty() { "the selected photo".into() } else { format!("{} marked photos", which.len()) };
                         app.status = Some((format!("Delete {what} from Photos? Confirm in the macOS dialog."), INFO));
+                        app.load_image(); // queued keys skipped the idle render: show the photo being deleted
                         terminal.draw(|f| app.draw(f))?;
                         app.delete(&which);
                         // Keys typed while the macOS dialog was open must not act now: a second `d` would delete the selection.
