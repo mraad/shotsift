@@ -7,7 +7,7 @@ use std::{collections::HashSet, path::Path};
 use block2::RcBlock;
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_foundation::{NSArray, NSString};
-use objc2_photos::{PHAsset, PHAssetChangeRequest, PHFetchResult, PHPhotoLibrary};
+use objc2_photos::{PHAsset, PHAssetChangeRequest, PHFetchOptions, PHFetchResult, PHPhotoLibrary};
 
 /// PhotoKit local identifier for a library original: `.../originals/0/<UUID>.png` -> `<UUID>/L0/001`.
 fn local_id(file: &str) -> Option<String> {
@@ -20,7 +20,10 @@ fn local_id(file: &str) -> Option<String> {
 
 fn fetch(ids: &[String]) -> Retained<PHFetchResult<PHAsset>> {
     let ids: Vec<_> = ids.iter().map(|id| NSString::from_str(id)).collect();
-    unsafe { PHAsset::fetchAssetsWithLocalIdentifiers_options(&NSArray::from_retained_slice(&ids), None) }
+    // Hidden photos are left out by default; they are still in the library, not deleted.
+    let options = unsafe { PHFetchOptions::new() };
+    unsafe { options.setIncludeHiddenAssets(true) };
+    unsafe { PHAsset::fetchAssetsWithLocalIdentifiers_options(&NSArray::from_retained_slice(&ids), Some(&options)) }
 }
 
 /// Per file: Some(true) still in the library, Some(false) gone (deleted), None not a Photos-library

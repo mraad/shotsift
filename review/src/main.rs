@@ -315,7 +315,8 @@ impl App {
                 ("d", if self.marked.is_empty() { "delete from Photos" } else { "delete marked" }),
                 ("q", "quit"),
             ];
-            let esc = if !self.marked.is_empty() { Some(("Esc", "clear marks")) } else { self.hits.as_ref().map(|_| ("Esc", "all screenshots")) };
+            // Same order as the Esc key: leave a search first, then clear marks.
+            let esc = if self.hits.is_some() { Some(("Esc", "all screenshots")) } else { (!self.marked.is_empty()).then_some(("Esc", "clear marks")) };
             let hints = [&hints[..], esc.as_slice()].concat();
             let spans: Vec<Span> =
                 hints.iter().flat_map(|(k, d)| [chip(k.to_string(), TEXT), format!(" {d}    ").fg(MUTED)]).collect();
