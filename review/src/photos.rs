@@ -7,7 +7,7 @@ use std::{collections::HashSet, path::Path};
 use block2::RcBlock;
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_foundation::{NSArray, NSString};
-use objc2_photos::{PHAsset, PHAssetChangeRequest, PHFetchResult, PHPhotoLibrary};
+use objc2_photos::{PHAsset, PHAssetChangeRequest, PHFetchOptions, PHFetchResult, PHPhotoLibrary};
 
 /// PhotoKit local identifier for a library original: `.../originals/0/<UUID>.png` -> `<UUID>/L0/001`.
 fn local_id(file: &str) -> Option<String> {
@@ -20,7 +20,10 @@ fn local_id(file: &str) -> Option<String> {
 
 fn fetch(ids: &[String]) -> Retained<PHFetchResult<PHAsset>> {
     let ids: Vec<_> = ids.iter().map(|id| NSString::from_str(id)).collect();
-    unsafe { PHAsset::fetchAssetsWithLocalIdentifiers_options(&NSArray::from_retained_slice(&ids), None) }
+    // Hidden photos are left out by default; they are still in the library, not deleted.
+    let options = unsafe { PHFetchOptions::new() };
+    unsafe { options.setIncludeHiddenAssets(true) };
+    unsafe { PHAsset::fetchAssetsWithLocalIdentifiers_options(&NSArray::from_retained_slice(&ids), Some(&options)) }
 }
 
 /// Per file: Some(true) still in the library, Some(false) gone (deleted), None not a Photos-library
@@ -33,15 +36,19 @@ pub fn library_state(files: &[&str]) -> Vec<Option<bool>> {
     ids.into_iter().map(|id| id.map(|id| found.contains(&id))).collect()
 }
 
-/// Move the photo to Recently Deleted. Blocks until the user answers the macOS dialog.
-pub fn delete(file: &str) -> Result<(), String> {
-    let id = local_id(file).ok_or("not a Photos library photo")?;
-    let assets = fetch(&[id]);
-    if unsafe { assets.count() } == 0 {
-        return Err("already deleted from Photos".into());
+/// Move the photos to Recently Deleted in one change, so macOS asks once for all of them.
+/// Blocks until the user answers the macOS dialog. macOS always shows it: no API skips it.
+/// Returns how many photos it moved: photos already gone are not counted.
+pub fn delete(files: &[&str]) -> Result<usize, String> {
+    let ids: Vec<String> = files.iter().filter_map(|f| local_id(f)).collect();
+    let assets = fetch(&ids);
+    let found = unsafe { assets.count() };
+    if found == 0 {
+        return Err("no photo left to delete in Photos".into());
     }
     let change = RcBlock::new(move || unsafe { PHAssetChangeRequest::deleteAssets(ProtocolObject::from_ref(&*assets)) });
     unsafe { PHPhotoLibrary::sharedPhotoLibrary().performChangesAndWait_error(RcBlock::as_ptr(&change)) }
+        .map(|()| found)
         .map_err(|e| e.localizedDescription().to_string())
 }
 
