@@ -25,22 +25,28 @@ def title(text: str) -> str:
     return next((l.strip() for l in text.splitlines() if re.search(r"[^\W\d_]{3}", l)), "(no text)")
 
 
+def text_vectors(src: Path, shots: list[dict], m) -> np.ndarray:
+    """One normalized vector per screenshot text, cached next to the JSON (also used by cluster.py)."""
+    texts = [s["text"] or "(no text)" for s in shots]
+    key = hashlib.sha256(json.dumps([MODEL, texts]).encode()).hexdigest()
+    cache = src.with_suffix(".embeddings.npz")
+    if cache.exists() and (z := np.load(cache))["key"] == key:
+        return z["vecs"]
+    vecs = m.encode(texts, normalize_embeddings=True, show_progress_bar=False)
+    np.savez(cache, key=key, vecs=vecs)
+    print(f"embedded {len(texts)} screenshots -> {cache}", file=sys.stderr)
+    return vecs
+
+
 def main() -> None:
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     src = Path(sys.argv[1])
     shots = json.loads(src.read_text())["screenshots"]
     texts = [s["text"] or "(no text)" for s in shots]
-    key = hashlib.sha256(json.dumps([MODEL, texts]).encode()).hexdigest()
-    cache = src.with_suffix(".embeddings.npz")
     from sentence_transformers import SentenceTransformer  # slow import: after argument checks
     m = SentenceTransformer(MODEL)
-    if cache.exists() and (z := np.load(cache))["key"] == key:
-        vecs = z["vecs"]
-    else:
-        vecs = m.encode(texts, normalize_embeddings=True, show_progress_bar=False)
-        np.savez(cache, key=key, vecs=vecs)
-        print(f"embedded {len(texts)} screenshots -> {cache}", file=sys.stderr)
+    vecs = text_vectors(src, shots, m)
 
     def hits(q: str, n: int) -> list[tuple[int, float]]:
         scores = vecs @ m.encode(INSTRUCT + q, normalize_embeddings=True)
