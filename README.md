@@ -130,6 +130,11 @@ are shown, but `d` leaves them alone.
 jq -r '.screenshots[] | select(.text | test("invoice"; "i")) | .file' screenshots.json
 ```
 
+A keyword search misses questions in your own words, such as "what did parking cost". An embedding
+model finds those too: on the test screenshots, Qwen3-Embedding-0.6B on the Mac put the right screenshot
+first for 88% of the queries, against 68% for keywords. See section 7.2 of
+[`docs/index.html`](docs/index.html#search-comparison).
+
 Each entry looks like this:
 
 ```json

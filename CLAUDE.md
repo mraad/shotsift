@@ -27,6 +27,7 @@ uv run --with pillow --with ocrmac --with mlx-vlm --with pyright pyright screens
 # OCR model comparison (run inside eval/; docs section 7.1). Synthetic images only, never personal screenshots.
 python3 score.py                # re-score saved outputs in results/
 python3 run.py "vlm:MODEL@http://HOST:8001"   # any OpenAI-compatible server; serve.sh starts vLLM on a GPU box
+python3 embed_eval.py keyword [results/MODEL]  # search test (docs 7.2); also st:<hf model> (Mac) or api:MODEL@URL
 
 # Rust (run inside review/)
 cargo test                      # one test: cargo test local_id
