@@ -1,51 +1,32 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["sentence-transformers[image]>=5", "opencv-python-headless", "umap-learn", "scikit-learn",
-#                 "pyarrow", "pillow>=10", "ocrmac>=1.0"]
+# dependencies = ["sentence-transformers>=5", "umap-learn", "scikit-learn", "pyarrow", "pillow>=10", "ocrmac>=1.0"]
 # ///
-"""Show your interests: groups of similar screenshots, with names and counts by month (docs section 7.4).
+"""Show your interests: groups of screenshots with similar text, with names and counts by month (docs 6.5).
 
     ./cluster.py lastyear.json              # about sqrt(n/2) groups
     ./cluster.py lastyear.json --groups 8
 
-Each screenshot gets one vector from its text (the search model) and one from its image
-(Mistral-Multimodal-Embed-1B), so screenshots without text are grouped too. It writes, next to the JSON:
-    <name>.clusters.json   groups, names, counts by month, and the group of each screenshot
-    <name>.map.html        similar screenshots near each other; open it in a browser
-    <name>.atlas.parquet   the same for Embedding Atlas (docs 7.4)
-All of them hold your screenshots or their text: keep them private, like the JSON.
+Only the OCR text counts, embedded with the search model; screenshots without text are left out.
+A small thumbnail (about 3 KB) is kept in the map and the table, so you can still look back at a
+screenshot after you delete the photo to free storage. It writes, next to the JSON:
+    <name>.clusters.json   groups, names, counts by month, and the screenshots of each group
+    <name>.map.html        screenshots with similar text near each other; open it in a browser
+    <name>.atlas.parquet   the same for Embedding Atlas
+All of them hold your screenshot text: keep them private, like the JSON.
 """
-import argparse, base64, collections, hashlib, html, io, json, math, sys
+import argparse, base64, collections, html, io, json, math, sys
 from pathlib import Path
 import numpy as np
-from PIL import Image
 
-IMAGE_MODEL = "mistralai/Mistral-Multimodal-Embed-1B"  # trust_remote_code: code examined 2026-12-02 (docs 7.3)
 COLORS = ["#cba6f7", "#89dceb", "#a6e3a1", "#f9e2af", "#fab387", "#f38ba8", "#74c7ec", "#b4befe", "#94e2d5", "#eba0ac"]
 
 
-def image_vectors(src: Path, shots: list[dict]) -> np.ndarray:
-    """One normalized vector per image, cached next to the JSON. A missing file gets a zero vector."""
-    files = [Path(s["file"]) for s in shots]
-    key = hashlib.sha256(json.dumps([IMAGE_MODEL, [[str(f), f.stat().st_size if f.exists() else 0] for f in files]]).encode()).hexdigest()
-    cache = src.with_suffix(".image-embeddings.npz")
-    if cache.exists() and (z := np.load(cache))["key"] == key:
-        return z["vecs"]
-    from sentence_transformers import SentenceTransformer
-    ok = [i for i, f in enumerate(files) if f.exists()]
-    got = SentenceTransformer(IMAGE_MODEL, trust_remote_code=True).encode([str(files[i]) for i in ok], normalize_embeddings=True)
-    vecs = np.zeros((len(files), got.shape[1]), dtype=np.float32)
-    vecs[ok] = got
-    np.savez(cache, key=key, vecs=vecs)
-    print(f"embedded {len(ok)} images -> {cache}", file=sys.stderr)
-    return vecs
-
-
 def group(X: np.ndarray, k: int) -> np.ndarray:
-    """Group label per row. HDBSCAN finds too few groups in some hundred screenshots, so a fixed k (docs 7.4)."""
+    """Group label per row. Ward gives groups of even size; average linkage put 54 of 65 texts in one group (docs 7.4)."""
     from sklearn.cluster import AgglomerativeClustering
-    return AgglomerativeClustering(n_clusters=min(k, len(X)), metric="cosine", linkage="average").fit_predict(X)
+    return AgglomerativeClustering(n_clusters=min(k, len(X)), linkage="ward").fit_predict(X)
 
 
 def names(texts: list[str], labels: np.ndarray) -> dict[int, str]:
@@ -53,9 +34,7 @@ def names(texts: list[str], labels: np.ndarray) -> dict[int, str]:
     from sklearn.feature_extraction.text import TfidfVectorizer
     ids = sorted(set(labels.tolist()))
     docs = [" ".join(t for t, l in zip(texts, labels) if l == c) for c in ids]
-    out = {c: "(images, no text)" for c in ids}
-    if not any(d.strip() for d in docs):
-        return out
+    out = {c: f"group {c + 1}" for c in ids}
     vec = TfidfVectorizer(stop_words="english", token_pattern=r"(?u)\b[^\W\d_]{3,}\b", max_df=0.6 if len(ids) > 2 else 1.0, sublinear_tf=True)
     try:
         m = vec.fit_transform(docs)
@@ -70,39 +49,35 @@ def names(texts: list[str], labels: np.ndarray) -> dict[int, str]:
     return out
 
 
-def write_map(path: Path, shots: list[dict], xy: np.ndarray, labels: np.ndarray, label_names: dict[int, str], months: list[str]) -> None:
-    lo, hi = xy.min(0), xy.max(0)
-    cells = []
-    for i, s in enumerate(shots):
-        f = Path(s["file"])
-        if not f.exists():
-            continue
-        im = Image.open(f).convert("RGB"); im.thumbnail((70, 110)); b = io.BytesIO(); im.save(b, "JPEG", quality=70)
-        x, y = (xy[i] - lo) / (hi - lo + 1e-9)
-        tip = html.escape(f"#{i + 1} · {months[i]} · {label_names[labels[i]]}\n{s['text'][:300]}")
-        cells.append(f'<img title="{tip}" src="data:image/jpeg;base64,{base64.b64encode(b.getvalue()).decode()}" '
-                     f'style="left:{x * 92:.1f}%;top:{y * 88:.1f}%;border-color:{COLORS[labels[i] % len(COLORS)]}">')
-    legend = "".join(f'<li><b style="color:{COLORS[c % len(COLORS)]}">■</b> {html.escape(n)}</li>' for c, n in label_names.items())
+def thumbnail(f: Path) -> bytes | None:
+    """Small JPEG for looking back after the photo is deleted; None when the file is already gone."""
+    if not f.exists():
+        return None
+    from PIL import Image
+    with Image.open(f) as im:
+        im = im.convert("RGB"); im.thumbnail((160, 160)); b = io.BytesIO(); im.save(b, "JPEG", quality=70)
+    return b.getvalue()
+
+
+def write_map(path: Path, rows: list[dict]) -> None:
+    """One card per screenshot at its map position: thumbnail (or its first text line), border color = group."""
+    from search import title
+    xy = np.array([[r["x"], r["y"]] for r in rows]); lo, hi = xy.min(0), xy.max(0)
+    cards = []
+    for r, (x, y) in zip(rows, (xy - lo) / (hi - lo + 1e-9)):
+        tip = html.escape(f"#{r['n']} · {r['month']} · {r['group']}\n{r['text'][:400]}")
+        body = (f'<img src="data:image/jpeg;base64,{base64.b64encode(r["image"]).decode()}">' if r["image"]
+                else html.escape(title(r["text"])[:28]))
+        cards.append(f'<div title="{tip}" style="left:{x * 92:.1f}%;top:{y * 88:.1f}%;border-color:{COLORS[r["label"] % len(COLORS)]}">{body}</div>')
+    legend = "".join(f'<li><b style="color:{COLORS[c % len(COLORS)]}">■</b> {html.escape(n)}</li>'
+                     for c, n in sorted({r["label"]: r["group"] for r in rows}.items()))
     path.write_text(f"""<!doctype html><meta charset=utf-8><title>Screenshot interests (private)</title>
 <style>body{{background:#11111b;color:#cdd6f4;font:14px system-ui;margin:16px}}li{{list-style:none}}
 #map{{position:relative;height:80vh;border:1px solid #45475a;border-radius:12px}}
-#map img{{position:absolute;border:3px solid;border-radius:6px}}#map img:hover{{transform:scale(2.5);z-index:9}}</style>
-<h3>Similar screenshots are near each other. The color shows the group. Private: do not publish.</h3>
-<ul>{legend}</ul><div id=map>{''.join(cells)}</div>""")
-
-
-def write_atlas(path: Path, shots: list[dict], xy: np.ndarray, labels: np.ndarray, label_names: dict[int, str], months: list[str]) -> None:
-    import pyarrow as pa, pyarrow.parquet as pq
-
-    def jpeg(f: Path) -> bytes | None:
-        if not f.exists():
-            return None
-        im = Image.open(f).convert("RGB"); im.thumbnail((384, 384)); b = io.BytesIO(); im.save(b, "JPEG", quality=80)
-        return b.getvalue()
-    pq.write_table(pa.table({
-        "n": [i + 1 for i in range(len(shots))], "text": [s["text"] for s in shots], "month": months,
-        "group": [label_names[l] for l in labels], "x": xy[:, 0].tolist(), "y": xy[:, 1].tolist(),
-        "image": [{"bytes": jpeg(Path(s["file"]))} for s in shots]}), path)
+#map div{{position:absolute;max-width:11em;padding:2px;font-size:11px;background:#1e1e2e;border:3px solid;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+#map img{{display:block;max-width:56px;max-height:90px}}#map div:hover{{z-index:9;transform:scale(2.5)}}</style>
+<h3>Screenshots with similar text are near each other. The color shows the group. Private: do not publish.</h3>
+<ul>{legend}</ul><div id=map>{''.join(cards)}</div>""")
 
 
 def main() -> None:
@@ -111,31 +86,40 @@ def main() -> None:
     ap.add_argument("--groups", type=int, help="number of groups (default: about sqrt(n/2))")
     a = ap.parse_args()
     shots = json.loads(a.json.read_text())["screenshots"]
-    if len(shots) < 3:
-        sys.exit("need at least 3 screenshots")
-    k = a.groups or max(2, round(math.sqrt(len(shots) / 2)))
+    keep = [i for i, s in enumerate(shots) if s["text"].strip()]
+    if len(keep) < 3:
+        sys.exit("need at least 3 screenshots with text")
+    k = a.groups or max(2, round(math.sqrt(len(keep) / 2)))
     from screenshots_to_json import taken
     from search import MODEL, text_vectors
     from sentence_transformers import SentenceTransformer
     from umap import UMAP  # pyright: ignore[reportPrivateImportUsage]
-    X = np.hstack([text_vectors(a.json, shots, SentenceTransformer(MODEL)), image_vectors(a.json, shots)]) / math.sqrt(2)  # equal weight
+    X = text_vectors(a.json, shots, SentenceTransformer(MODEL))[keep]
+    texts = [shots[i]["text"] for i in keep]
     labels = group(X, k)
-    label_names = names([s["text"] for s in shots], labels)
-    months = [taken(Path(s["file"])).strftime("%Y-%m") if Path(s["file"]).exists() else "" for s in shots]
-    xy = UMAP(n_neighbors=min(8, len(shots) - 1), min_dist=0.3, metric="cosine", random_state=0).fit_transform(X)
+    label_names = names(texts, labels)
+    months = [taken(Path(shots[i]["file"])).strftime("%Y-%m") if Path(shots[i]["file"]).exists() else "" for i in keep]
+    xy = np.asarray(UMAP(n_neighbors=min(8, len(keep) - 1), min_dist=0.3, metric="cosine", random_state=0).fit_transform(X))
+    rows = [{"n": i + 1, "text": t, "month": m, "label": int(l), "group": label_names[l], "x": float(p[0]), "y": float(p[1]),
+             "image": thumbnail(Path(shots[i]["file"]))}
+            for i, t, m, l, p in zip(keep, texts, months, labels, xy)]
     all_months = sorted(set(months) - {""})
     groups = []
     for c in sorted(label_names, key=lambda c: -int((labels == c).sum())):
-        per = collections.Counter(m for m, l in zip(months, labels) if l == c and m)
+        per = collections.Counter(r["month"] for r in rows if r["label"] == c and r["month"])
         groups.append({"name": label_names[c], "size": int((labels == c).sum()), "by_month": {m: per.get(m, 0) for m in all_months},
-                       "screenshots": [i for i, l in enumerate(labels) if l == c]})
+                       "screenshots": [r["n"] - 1 for r in rows if r["label"] == c]})
     out = a.json.with_suffix(".clusters.json")
-    out.write_text(json.dumps({"months": all_months, "groups": groups}, indent=1, ensure_ascii=False))
-    write_map(a.json.with_suffix(".map.html"), shots, xy, labels, label_names, months)
-    write_atlas(a.json.with_suffix(".atlas.parquet"), shots, xy, labels, label_names, months)
+    out.write_text(json.dumps({"months": all_months, "groups": groups,
+                               "no_text": [i for i, s in enumerate(shots) if not s["text"].strip()]}, indent=1, ensure_ascii=False))
+    write_map(a.json.with_suffix(".map.html"), rows)
+    import pyarrow as pa, pyarrow.parquet as pq
+    pq.write_table(pa.Table.from_pylist([{**{c: r[c] for c in ("n", "text", "month", "group", "x", "y")}, "image": {"bytes": r["image"]}} for r in rows]),
+                   a.json.with_suffix(".atlas.parquet"))
     for g in groups:
         print(f"{g['size']:4}  {g['name'][:60]:60}  " + " ".join(str(g["by_month"][m]) for m in all_months))
-    print(f"months: {' '.join(all_months)}\n-> {out}, {a.json.with_suffix('.map.html')}, {a.json.with_suffix('.atlas.parquet')}", file=sys.stderr)
+    print(f"months: {' '.join(all_months)}; {len(shots) - len(keep)} screenshots without text left out\n"
+          f"-> {out}, {a.json.with_suffix('.map.html')}, {a.json.with_suffix('.atlas.parquet')}", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """uv run --with 'sentence-transformers>=5' --with umap-learn --with scikit-learn --with pyarrow --with pillow --with ocrmac python -m unittest test_cluster -v
 
-Synthetic data only; the embedding models are mocked, so no download is needed."""
+Synthetic data only; the embedding model is mocked, so no download is needed."""
 import json, os, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
@@ -27,44 +27,31 @@ def library(d: Path) -> tuple[Path, np.ndarray]:
 
 
 class Cluster(unittest.TestCase):
-    def test_groups_names_months_and_outputs(self):
+    def test_groups_by_text_names_months_and_outputs(self):
         d = Path(tempfile.mkdtemp())
         src, vecs = library(d)
+        Path(json.loads(src.read_text())["screenshots"][1]["file"]).unlink()  # deleted photo: text stays, no thumbnail
         with mock.patch("search.text_vectors", return_value=vecs), \
-             mock.patch.object(cluster, "image_vectors", return_value=vecs), \
              mock.patch("sentence_transformers.SentenceTransformer"), \
              mock.patch.object(sys, "argv", ["x", str(src), "--groups", "2"]):
             cluster.main()
         got = json.loads(src.with_suffix(".clusters.json").read_text())
         self.assertEqual(got["months"], ["2026-10", "2026-11"])
-        by_name = {g["name"]: g for g in got["groups"]}
-        coffee = next(g for n, g in by_name.items() if "coffee" in n)
-        code = next(g for n, g in by_name.items() if "python" in n)
-        self.assertEqual(coffee["screenshots"], [0, 1, 2, 3, 4, 5])  # the no-text one joins by its image vector
-        self.assertEqual(coffee["by_month"], {"2026-10": 3, "2026-11": 3})
+        self.assertEqual(got["no_text"], [5])  # left out: only the text counts
+        coffee = next(g for g in got["groups"] if "coffee" in g["name"])
+        code = next(g for g in got["groups"] if "python" in g["name"])
+        self.assertEqual(coffee["screenshots"], [0, 1, 2, 3, 4])
+        self.assertEqual(coffee["by_month"], {"2026-10": 2, "2026-11": 2})  # the deleted one has no date
         self.assertEqual(code["by_month"], {"2026-10": 0, "2026-11": 6})
-        self.assertIn("<img", src.with_suffix(".map.html").read_text())
+        page = src.with_suffix(".map.html").read_text()
+        self.assertEqual(page.count("<img"), 10)  # 11 with text, one photo deleted
         import pyarrow.parquet as pq
-        t = pq.read_table(src.with_suffix(".atlas.parquet"))
-        self.assertEqual(t.num_rows, 12)
-        self.assertTrue(set(["text", "image", "x", "y", "group", "month"]) <= set(t.column_names))
+        t = pq.read_table(src.with_suffix(".atlas.parquet")).to_pylist()
+        self.assertEqual(len(t), 11)
+        self.assertLess(max(len(r["image"]["bytes"] or b"") for r in t), 20_000)  # thumbnails stay small
 
-    def test_names_for_groups_without_text(self):
-        self.assertEqual(cluster.names(["", ""], np.array([0, 1])), {0: "(images, no text)", 1: "(images, no text)"})
-
-    def test_image_vectors_cached_and_missing_file_is_zero(self):
-        d = Path(tempfile.mkdtemp())
-        src, _ = library(d)
-        shots = json.loads(src.read_text())["screenshots"]
-        shots[0]["file"] = str(d / "gone.png")
-        st = mock.MagicMock()
-        st.return_value.encode.side_effect = lambda files, **kw: np.ones((len(files), 4), dtype=np.float32)
-        with mock.patch("sentence_transformers.SentenceTransformer", st):
-            a = cluster.image_vectors(src, shots)
-            b = cluster.image_vectors(src, shots)
-        self.assertEqual(st.call_count, 1)  # second call read the cache
-        self.assertFalse(a[0].any())
-        np.testing.assert_array_equal(a, b)
+    def test_names_fall_back_when_no_word_is_left(self):
+        self.assertEqual(cluster.names(["12 34", "56"], np.array([0, 1])), {0: "group 1", 1: "group 2"})
 
 
 if __name__ == "__main__":

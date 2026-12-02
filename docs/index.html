@@ -262,16 +262,17 @@ export CLOUDFLARE_AUTH_TOKEN=...
     --text text --image image --x x --y y --duckdb server</code></pre>
   Then open <code>http://localhost:5055</code> and set <b>Color</b> to <code>group</code>.</li>
 </ol>
-<p>Each screenshot gets one vector from its text (Qwen3-Embedding-0.6B, the search model) and one vector from its image (Mistral-Multimodal-Embed-1B). Thus a screenshot with no text also goes into a group. The first run downloads the image model (about 5 GB). The script runs on your Mac.</p>
+<p>Only the OCR text decides the groups. The script uses the search model (Qwen3-Embedding-0.6B) and its saved vectors, so it does not download a new model. Screenshots with no text are not in a group. The script runs on your Mac.</p>
+<p>The map and the table also keep a small thumbnail of each screenshot: about 3 KB, where the photo is about 2 MB. The thumbnail does not change the groups. It lets you look back at a screenshot after you delete the photo to free storage (<a href="#delete">6.4</a>). Make the map before you delete photos: a photo that is already deleted has its first text line on the map, not a thumbnail.</p>
 <p>The script writes these files next to the JSON file:</p>
 <table>
   <tr><th>File</th><th>Content</th></tr>
-  <tr><td><code>&lt;name&gt;.clusters.json</code></td><td>The months, and for each group: <code>name</code>, <code>size</code>, <code>by_month</code> and <code>screenshots</code> (positions in the <code>screenshots</code> list, starting at 0).</td></tr>
-  <tr><td><code>&lt;name&gt;.map.html</code></td><td>The map with small images.</td></tr>
-  <tr><td><code>&lt;name&gt;.atlas.parquet</code></td><td>Text, small image, map position, group and month, for Embedding Atlas.</td></tr>
-  <tr><td><code>&lt;name&gt;.image-embeddings.npz</code></td><td>The image vectors. The next run uses them again. The text vectors are in <code>&lt;name&gt;.embeddings.npz</code>, the same file as the search.</td></tr>
+  <tr><td><code>&lt;name&gt;.clusters.json</code></td><td>The months; for each group: <code>name</code>, <code>size</code>, <code>by_month</code> and <code>screenshots</code> (positions in the <code>screenshots</code> list, starting at 0); and <code>no_text</code>, the screenshots without text.</td></tr>
+  <tr><td><code>&lt;name&gt;.map.html</code></td><td>The map with thumbnails.</td></tr>
+  <tr><td><code>&lt;name&gt;.atlas.parquet</code></td><td>Text, thumbnail, map position, group and month, for Embedding Atlas.</td></tr>
+  <tr><td><code>&lt;name&gt;.embeddings.npz</code></td><td>The text vectors. The search makes the same file (<a href="#usage">6.3</a>).</td></tr>
 </table>
-<p class="caution">All these files contain your screenshots or their text. Keep them private, as you keep the JSON file. Do not publish the map. The repository ignores these files.</p>
+<p class="caution">All these files contain your screenshot text, and the map and the table contain thumbnails. Keep them private, as you keep the JSON file. Do not publish the map. The repository ignores these files.</p>
 
 <h2 id="results">7. Results</h2>
 <p>These measurements are from one run on 2026-12-01 with 53 iPhone screenshots taken from 2026-09-01. The hardware is in <a href="#requirements">section 3</a>. They are not a benchmark. The results on other libraries can be different.</p>
@@ -420,19 +421,20 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
 <p><code>cluster.py</code> does this method (<a href="#interests">6.5</a>).</p>
 <h4>Method</h4>
 <ol>
-  <li>Make one vector for each screenshot. Use the text and the image: a screenshot with no text has only its image.</li>
+  <li>Make one vector from the OCR text of each screenshot. The text is the important part, not the image. Leave out the screenshots that have no text.</li>
   <li>Put the vectors into groups.</li>
   <li>Name each group with its most frequent special words (c-TF-IDF), or ask a language model for a short name.</li>
   <li>Count the screenshots of each group by month. Use the date from <code>taken()</code> in the scanner.</li>
   <li>Show a map: similar screenshots are near each other, and the color shows the group (UMAP).</li>
 </ol>
 <h4>Embedding models</h4>
-<p>Groups need one vector for each screenshot. Models that make many vectors for each page are good for search but not for groups.</p>
+<p>Groups need one vector for each screenshot. Models that make many vectors for each page are good for search but not for groups. The image models below were examined, but they are not used: the groups come from the text only.</p>
 <table>
   <tr><th>Model</th><th>Use for groups</th><th>Notes</th></tr>
-  <tr><td>Qwen3-VL-Embedding-2B</td><td>Best single model</td><td>Text and images in one space. In 7.2: 0.92 recall@1 with text, 0.88 with the image only. Tested on a GPU server. Not tested on the Mac.</td></tr>
-  <tr><td>Qwen3-Embedding-0.6B and Mistral-Multimodal-Embed-1B</td><td>Works on the Mac now</td><td>One text vector and one image vector, joined with equal weight. Used in the trial below.</td></tr>
-  <tr><td>SigLIP 2</td><td>Image vector, alternative</td><td>Open weights. Often named as the open default for images. Not tested.</td></tr>
+  <tr><td>Qwen3-VL-Embedding-2B</td><td>Best single model</td><td>Text and images in one space. In 7.2: 0.92 recall@1 with text. Tested on a GPU server. Not tested on the Mac.</td></tr>
+  <tr><td>Qwen3-Embedding-0.6B</td><td>Used by <code>cluster.py</code></td><td>The search model. Runs on the Mac.</td></tr>
+  <tr><td>Mistral-Multimodal-Embed-1B</td><td>Not used</td><td>Image vectors. They grouped screenshots by their appearance (photo, terminal, dark theme), not by their text.</td></tr>
+  <tr><td>SigLIP 2</td><td>Not used</td><td>Image vectors. Not tested.</td></tr>
   <tr><td>Qwen3-Embedding-4B or 8B</td><td>Better text vector</td><td>Same family as the search model. Larger and slower.</td></tr>
   <tr><td>Nemotron ColEmbed V2, ColQwen, colnomic-embed-multimodal</td><td>Not recommended</td><td>Best in the ViDoRe page-search benchmark, but they make many vectors for each image.</td></tr>
   <tr><td>jina-embeddings v4 and v5</td><td>Examine the license first</td><td>Some weights are for non-commercial use only.</td></tr>
@@ -446,8 +448,9 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
 <h4>Trial on a private library</h4>
 <p>The method was tried on 68 personal screenshots, on the Mac, in about one minute. The results stay on the Mac. They are not in this repository.</p>
 <ul>
-  <li>HDBSCAN found only 2 groups, because 68 points are too few. A fixed number of groups (8, average-linkage clustering) gave groups with clear subjects.</li>
-  <li>The screenshots with no text went into one group only because of the image vector. Without the image, these screenshots have no position.</li>
+  <li>HDBSCAN found only 2 groups, because 68 points are too few. Use a fixed number of groups.</li>
+  <li>With text vectors, average-linkage clustering put 54 of 65 screenshots into one group. Ward clustering gave 8 groups of 3 to 18 screenshots, with clear subjects.</li>
+  <li>A first version also used image vectors. They changed about half of the groups, because they react to the appearance of the screenshot. The groups now come from the text only.</li>
   <li>The counts by month showed clear changes, for example one subject that grew from 1 to 24 screenshots in three months.</li>
   <li>With few screenshots, a trend is a small number of counts. Use it to see interests, not for statistics.</li>
 </ul>
@@ -471,7 +474,7 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
 <p>Results of the test:</p>
 <ul>
   <li>The map shows one dot for each screenshot. Move the pointer on a dot to see the text, the group, the month and a small image.</li>
-  <li>The grid view below the map shows a card with the image for each selected screenshot.</li>
+  <li>The grid view below the map shows a card with the thumbnail for each selected screenshot.</li>
   <li>The tool makes a chart for each column, for example the number of screenshots in each group. Select a bar to filter the map and the table. Select an area on the map to filter the charts. This shows which interests belong to which months.</li>
   <li>The map does not show the images as thumbnails. The static HTML page does.</li>
   <li>The default database (<code>--duckdb wasm</code>) runs in the browser. In a headless browser it did not finish to load. <code>--duckdb server</code> worked.</li>
@@ -529,7 +532,7 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
 <pre><code>uv run --with pillow --with ocrmac python -m unittest test_screenshots_to_json -v
 uv run --with 'sentence-transformers&gt;=5' --with umap-learn --with scikit-learn --with pyarrow --with pillow --with ocrmac python -m unittest test_cluster -v
 cd review &amp;&amp; cargo test</code></pre>
-<p>The scanner tests cover the detection rules, the capture date, the Photos library filter, error handling, the Clairic failure path, and interrupted runs. The OCR engines are replaced by test doubles. The <code>cluster.py</code> tests use synthetic images and test doubles for the models. They cover the groups, the names, the counts by month, the output files, and the image vector cache. The Rust tests cover JSON parsing, list labels, and the PhotoKit identifier.</p>
+<p>The scanner tests cover the detection rules, the capture date, the Photos library filter, error handling, the Clairic failure path, and interrupted runs. The OCR engines are replaced by test doubles. The <code>cluster.py</code> tests use synthetic images and a test double for the model. They cover the groups, the names, the counts by month, the screenshots without text, a deleted photo, the output files and the thumbnail size. The Rust tests cover JSON parsing, list labels, and the PhotoKit identifier.</p>
 <h3>10.3 External links</h3>
 <ul>
   <li><a href="https://blog.cloudflare.com/clairic-extraction-model">Cloudflare blog: Clairic extraction model</a></li>

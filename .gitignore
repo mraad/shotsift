@@ -6,7 +6,6 @@ last3months.json
 lastyear.json
 spark-backup/
 *.embeddings.npz
-*.image-embeddings.npz
 *.clusters.json
 *.map.html
 *.atlas.parquet
