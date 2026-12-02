@@ -398,17 +398,19 @@ fn main() -> Result<(), Box<dyn Error>> {
                 KeyCode::Up | KeyCode::Char('k') if row > 0 => app.select(row - 1),
                 KeyCode::Home | KeyCode::Char('g') => app.select(0),
                 KeyCode::End | KeyCode::Char('G') => app.select(last),
-                KeyCode::Char(' ') => {
-                    match app.shots[i].in_photos {
-                        Some(true) if !app.marked.remove(&i) => _ = app.marked.insert(i),
-                        Some(true) => {}
-                        Some(false) => app.status = Some(("Already deleted from Photos.".into(), MUTED)),
-                        None => app.status = Some(("Only photos inside the Photos library can be marked.".into(), MUTED)),
+                KeyCode::Char(' ') => match app.shots[i].in_photos {
+                    Some(true) => {
+                        if !app.marked.remove(&i) {
+                            app.marked.insert(i);
+                        }
+                        if row < last {
+                            app.select(row + 1); // mark a run of screenshots with repeated Space
+                        }
                     }
-                    if row < last {
-                        app.select(row + 1); // mark a run of screenshots with repeated Space
-                    }
-                }
+                    // Stay on the row so the refusal is not missed (crossed-out rows are already gone).
+                    Some(false) => app.status = Some(("Cannot mark: this photo is already deleted from Photos (crossed out).".into(), DANGER)),
+                    None => app.status = Some(("Cannot mark: only photos inside the Photos library can be deleted.".into(), DANGER)),
+                },
                 KeyCode::PageDown => app.scroll = app.scroll.saturating_add(10),
                 KeyCode::PageUp => app.scroll = app.scroll.saturating_sub(10),
                 KeyCode::Char('o') => {
