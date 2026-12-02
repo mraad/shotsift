@@ -12,8 +12,9 @@ model = AutoModel.from_pretrained(MODEL, trust_remote_code=True, dtype=torch.bfl
 proc = AutoProcessor.from_pretrained(MODEL, trust_remote_code=True)
 gen = GenerationConfig.from_pretrained(MODEL)
 gen.max_new_tokens = 8192
-# strip only the model's own control tokens (<x_..>, <class_..>, ...), never literal tags in the screenshot
-CONTROL = re.compile("|".join(map(re.escape, sorted(proc.tokenizer.get_added_vocab(), key=len, reverse=True))))
+# strip only the model's own <...> control tokens (<x_..>, <class_..>, ...), never literal tags in the screenshot;
+# its added vocabulary also holds plain characters such as newline, "#" and "+", which must stay
+CONTROL = re.compile("|".join(map(re.escape, sorted((t for t in proc.tokenizer.get_added_vocab() if t.startswith("<") and t.endswith(">")), key=len, reverse=True))))
 
 def ocr(p):
     inputs = proc(images=[Image.open(p).convert("RGB")], text=TASK, return_tensors="pt", add_special_tokens=False).to("cuda")

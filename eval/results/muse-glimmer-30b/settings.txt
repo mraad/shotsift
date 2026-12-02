@@ -5,5 +5,4 @@ OTHER NETWORKS
 xfinitywifi
 Starbucks WiFi
 DIRECT-7d-HP LaserJet M209
-Known networks will be joined automatically. If no known networks are available, you
-will be notified of available networks.
+Known networks will be joined automatically. If no known networks are available, you will be notified of available networks.

@@ -53,7 +53,7 @@ mod tests {
     fn local_id_only_for_library_originals() {
         let lib = "/Users/x/Pictures/Photos Library.photoslibrary/originals/0/0A1B2C3D-0000-4000-8000-0123456789AB.png";
         assert_eq!(local_id(lib).as_deref(), Some("0A1B2C3D-0000-4000-8000-0123456789AB/L0/001"));
-        assert_eq!(local_id("/Users/x/Pictures/Screenshots/Screenshot 2026-08-28 134157.png"), None);
+        assert_eq!(local_id("/Users/x/Pictures/Screenshots/Screenshot 2026-01-02 030405.png"), None);
         assert_eq!(local_id("/Users/x/Pictures/Photos Library.photoslibrary/originals/0/notauuid.png"), None);
     }
 }
