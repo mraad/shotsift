@@ -137,6 +137,11 @@ first for 88% of the queries, against 68% for keywords. See section 7.2 of
 [`docs/index.html`](docs/index.html#search-comparison). Press `/` in the review app to search this way, or run
 `./search.py screenshots.json "what did parking cost"`. It runs on your Mac; the first search downloads a 1.2 GB model.
 
+To see what your screenshots are about, run `./cluster.py screenshots.json`. It groups similar screenshots by
+text and image, names each group, counts each group by month, and writes a map you open in a browser
+(`screenshots.map.html`) plus a table for [Embedding Atlas](https://apple.github.io/embedding-atlas/). It shows
+interests, not statistics. See section 6.5 of [`docs/index.html`](docs/index.html#interests).
+
 Each entry looks like this:
 
 ```json
@@ -156,7 +161,8 @@ the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_AUTH_TOKEN` environment variables. T
 been tested against the live API.
 
 The output JSON holds the text of your screenshots, and search saves embeddings made from that text in
-`<name>.embeddings.npz`. Search runs on your Mac. Treat both files as private and keep them out of version
+`<name>.embeddings.npz`. `cluster.py` writes a map, a table and image embeddings next to the JSON
+(`<name>.map.html`, `.atlas.parquet`, `.clusters.json`, `.image-embeddings.npz`). Both run on your Mac. Treat all these files as private and keep them out of version
 control (`.gitignore` already does).
 
 shotsift is not affiliated with Cloudflare. "Clairic" refers only to their API.

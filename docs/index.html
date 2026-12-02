@@ -33,7 +33,7 @@
   <li><a href="#requirements">Requirements</a></li>
   <li><a href="#installation">Installation</a></li>
   <li><a href="#configuration">Configuration</a></li>
-  <li><a href="#usage">Usage</a></li>
+  <li><a href="#usage">Usage</a> (<a href="#interests">see your interests</a>)</li>
   <li><a href="#results">Results</a> (<a href="#ocr-comparison">OCR model comparison</a>, <a href="#search-comparison">search by meaning</a>, <a href="#test-process">test process</a>, <a href="#clustering">groups and trends</a>)</li>
   <li><a href="#troubleshooting">Troubleshooting</a></li>
   <li><a href="#limitations">Limitations and next steps</a></li>
@@ -251,6 +251,28 @@ export CLOUDFLARE_AUTH_TOKEN=...
 <p>The photo moves to Recently Deleted. The list shows the item crossed out. The JSON file does not change, so the OCR text stays available.</p>
 <p>iCloud storage becomes free when Recently Deleted is emptied, or after 30 days. To free it immediately, open Photos, select Recently Deleted, and select Delete All.</p>
 
+<h3 id="interests">6.5 See your interests</h3>
+<p><code>cluster.py</code> puts similar screenshots into groups. It gives each group a name and counts the screenshots of each group by month. Use it to see the subjects that interest you and how they change. The counts are not statistics (<a href="#clustering">7.4</a>).</p>
+<ol>
+  <li>Run <code>./cluster.py file.json</code>. To set the number of groups, add <code>--groups 8</code>. The default is about the square root of half the number of screenshots.</li>
+  <li>Read the table in the terminal: one line for each group, with its size, its name and its count for each month.</li>
+  <li>Open <code>file.map.html</code> in a browser. Similar screenshots are near each other. The border color shows the group. Move the pointer on a screenshot to see its number, month, group and text.</li>
+  <li>Optional: open the same data in Embedding Atlas, for charts and filters:
+<pre><code>uvx --from embedding-atlas embedding-atlas file.atlas.parquet \
+    --text text --image image --x x --y y --duckdb server</code></pre>
+  Then open <code>http://localhost:5055</code> and set <b>Color</b> to <code>group</code>.</li>
+</ol>
+<p>Each screenshot gets one vector from its text (Qwen3-Embedding-0.6B, the search model) and one vector from its image (Mistral-Multimodal-Embed-1B). Thus a screenshot with no text also goes into a group. The first run downloads the image model (about 5 GB). The script runs on your Mac.</p>
+<p>The script writes these files next to the JSON file:</p>
+<table>
+  <tr><th>File</th><th>Content</th></tr>
+  <tr><td><code>&lt;name&gt;.clusters.json</code></td><td>The months, and for each group: <code>name</code>, <code>size</code>, <code>by_month</code> and <code>screenshots</code> (positions in the <code>screenshots</code> list, starting at 0).</td></tr>
+  <tr><td><code>&lt;name&gt;.map.html</code></td><td>The map with small images.</td></tr>
+  <tr><td><code>&lt;name&gt;.atlas.parquet</code></td><td>Text, small image, map position, group and month, for Embedding Atlas.</td></tr>
+  <tr><td><code>&lt;name&gt;.image-embeddings.npz</code></td><td>The image vectors. The next run uses them again. The text vectors are in <code>&lt;name&gt;.embeddings.npz</code>, the same file as the search.</td></tr>
+</table>
+<p class="caution">All these files contain your screenshots or their text. Keep them private, as you keep the JSON file. Do not publish the map. The repository ignores these files.</p>
+
 <h2 id="results">7. Results</h2>
 <p>These measurements are from one run on 2026-12-01 with 53 iPhone screenshots taken from 2026-09-01. The hardware is in <a href="#requirements">section 3</a>. They are not a benchmark. The results on other libraries can be different.</p>
 <table>
@@ -394,7 +416,8 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
 <p>Some models load Python code from Hugging Face (<code>trust_remote_code</code>), for example Parse, PaddleOCR-VL and Mistral-Multimodal-Embed-1B. Before you run such a model, examine its code for commands, network calls and pickle loading. The code of Mistral-Multimodal-Embed-1B was examined on 2026-12-02 and had none of these.</p>
 
 <h3 id="clustering">7.4 Groups and trends (research)</h3>
-<p>This section is research for a future function. The function puts similar screenshots into groups, gives each group a name and counts each group by month. Then you can see the subjects that interest you and how your interests change. The purpose is to show interests, not to give statistics. The research was done on 2026-12-02. The scanner and the review app do not have this function yet.</p>
+<p>This section is research for a future function. The function puts similar screenshots into groups, gives each group a name and counts each group by month. Then you can see the subjects that interest you and how your interests change. The purpose is to show interests, not to give statistics. The research was done on 2026-12-02. The review app does not show the groups yet.</p>
+<p><code>cluster.py</code> does this method (<a href="#interests">6.5</a>).</p>
 <h4>Method</h4>
 <ol>
   <li>Make one vector for each screenshot. Use the text and the image: a screenshot with no text has only its image.</li>
@@ -482,7 +505,7 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
   <li>The PhotoKit identifier is made from the file name (<code>&lt;UUID&gt;/L0/001</code>). This format is not documented by Apple.</li>
   <li>The app colors are fixed for a dark theme.</li>
   <li>The app waits while a search runs. The first search takes about 10 seconds.</li>
-  <li>Next step: groups of similar screenshots, with names and counts by month (<a href="#clustering">7.4</a>).</li>
+  <li>The review app does not show the groups of <code>cluster.py</code> yet. Use the map or Embedding Atlas (<a href="#interests">6.5</a>).</li>
 </ul>
 
 <h2 id="reference">10. Reference</h2>
@@ -491,7 +514,10 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
   <tr><th>File</th><th>Content</th></tr>
   <tr><td><code>screenshots_to_json.py</code></td><td>Scanner: detection, OCR, Clairic call, JSON output. A uv script.</td></tr>
   <tr><td><code>eval/</code></td><td>OCR model comparison (<a href="#ocr-comparison">7.1</a>) and search test (<a href="#search-comparison">7.2</a>): synthetic screenshots, correct text, queries, scripts and saved outputs.</td></tr>
+  <tr><td><code>search.py</code></td><td>Search by meaning (<a href="#usage">6.3</a>). A uv script.</td></tr>
+  <tr><td><code>cluster.py</code></td><td>Groups, names and counts by month, map, Embedding Atlas table (<a href="#interests">6.5</a>). A uv script.</td></tr>
   <tr><td><code>test_screenshots_to_json.py</code></td><td>Scanner tests (Python <code>unittest</code>).</td></tr>
+  <tr><td><code>test_cluster.py</code></td><td><code>cluster.py</code> tests (Python <code>unittest</code>).</td></tr>
   <tr><td><code>review/src/main.rs</code></td><td>Review app: layout, keys, delete dialog.</td></tr>
   <tr><td><code>review/src/photos.rs</code></td><td>PhotoKit status query and delete.</td></tr>
   <tr><td><code>review/launch.sh</code></td><td>Opens the app in a frosted-glass Ghostty window.</td></tr>
@@ -501,8 +527,9 @@ python3 embed_eval.py "api:Qwen/Qwen3-VL-Embedding-2B@http://GPU-HOST:8002" img<
 </table>
 <h3>10.2 Tests</h3>
 <pre><code>uv run --with pillow --with ocrmac python -m unittest test_screenshots_to_json -v
+uv run --with 'sentence-transformers&gt;=5' --with umap-learn --with scikit-learn --with pyarrow --with pillow --with ocrmac python -m unittest test_cluster -v
 cd review &amp;&amp; cargo test</code></pre>
-<p>The scanner tests cover the detection rules, the capture date, the Photos library filter, error handling, the Clairic failure path, and interrupted runs. The OCR engines are replaced by test doubles. The Rust tests cover JSON parsing, list labels, and the PhotoKit identifier.</p>
+<p>The scanner tests cover the detection rules, the capture date, the Photos library filter, error handling, the Clairic failure path, and interrupted runs. The OCR engines are replaced by test doubles. The <code>cluster.py</code> tests use synthetic images and test doubles for the models. They cover the groups, the names, the counts by month, the output files, and the image vector cache. The Rust tests cover JSON parsing, list labels, and the PhotoKit identifier.</p>
 <h3>10.3 External links</h3>
 <ul>
   <li><a href="https://blog.cloudflare.com/clairic-extraction-model">Cloudflare blog: Clairic extraction model</a></li>
