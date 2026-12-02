@@ -5,7 +5,7 @@
 JSON="${1:-$(cd "$(dirname "$0")/.." && pwd)/screenshots.json}"
 # make it absolute: `open` starts Ghostty in another folder, where a relative path does not exist
 [ -f "$JSON" ] || { echo "launch.sh: no such file: $JSON" >&2; exit 1; }
-DIR="$(CDPATH= cd -- "$(dirname -- "$JSON")" && pwd)" || exit 1  # CDPATH= : cd must print nothing
+DIR="$(CDPATH= cd -P -- "$(dirname -- "$JSON")" && pwd)" || exit 1  # CDPATH= : cd must print nothing
 JSON="$DIR/$(basename -- "$JSON")"
 exec open -na Ghostty.app --args \
   --title="Shotsift" \
