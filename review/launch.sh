@@ -3,6 +3,9 @@
 # the global Ghostty config is untouched. Usage: launch.sh [screenshots.json]
 # Default JSON: screenshots.json in the project folder (where screenshots_to_json.py writes it).
 JSON="${1:-$(cd "$(dirname "$0")/.." && pwd)/screenshots.json}"
+# make it absolute: `open` starts Ghostty in another folder, where a relative path does not exist
+JSON="$(cd "$(dirname "$JSON")" && pwd)/$(basename "$JSON")" || exit 1
+[ -f "$JSON" ] || { echo "launch.sh: no such file: $JSON" >&2; exit 1; }
 exec open -na Ghostty.app --args \
   --title="Shotsift" \
   --theme="Catppuccin Mocha" \
