@@ -1,0 +1,26 @@
+# expected page(s) <TAB> query. chat and jpegchat hold the same text, so either counts.
+receipt	how much did I spend on coffee
+receipt	café order with a waffle
+lowres	what did parking cost
+lowres	car plate 8KZM203
+code	python bug in the distance function
+code	great-circle distance code
+inbox	my flight gate changed
+inbox	cholesterol lab results
+inbox	electricity bill autopay
+multi	train from Lyon to Geneva
+multi	doctor appointment on Thursday
+multi	Japanese test sentence
+chat|jpegchat	dinner reservation tonight
+chat|jpegchat	restaurant booking reference
+chat|jpegchat	my phone battery is almost dead
+post	tweet about GIS folder structure
+post	map challenge hashtag
+settings	which wifi network am I on
+settings	printer wireless network
+stylish	discount promo code
+stylish	summer sale 60 percent off
+receipt	Blue Bottle receipt total
+inbox	Gmail storage almost full
+multi	exam passed congratulations
+code	TypeError str and float

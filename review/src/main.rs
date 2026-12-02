@@ -1,9 +1,17 @@
 //! Review screenshots found by ../screenshots_to_json.py: list, image preview, OCR text.
 //! Usage: shotsift <screenshots.json>   (launch.sh opens it in a frosted-glass Ghostty window)
+//! `/` searches by meaning through ../search.py (an embedding model on this Mac).
 
 mod photos;
 
-use std::{error::Error, fs, path::Path, process::Command, time::Duration};
+use std::{
+    error::Error,
+    fs,
+    io::{BufRead, BufReader, Write},
+    path::Path,
+    process::{Child, ChildStdout, Command, Stdio},
+    time::Duration,
+};
 
 use image::ImageReader;
 use ratatui::{
@@ -71,8 +79,50 @@ fn chip(text: String, fg: Color) -> Span<'static> {
     Span::styled(format!(" {text} "), Style::new().fg(fg).bg(RAISED))
 }
 
+/// ../search.py --serve, started on the first search; the model then stays loaded.
+struct Search {
+    child: Child,
+    out: BufReader<ChildStdout>,
+}
+
+impl Search {
+    fn start(json: &str) -> Result<Self, String> {
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../search.py"); // the repo this binary was built from
+        let mut child = Command::new(script)
+            .args([json, "--serve"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null()) // model-loading noise would draw over the TUI
+            .spawn()
+            .map_err(|e| format!("cannot start {script}: {e}"))?;
+        let out = BufReader::new(child.stdout.take().ok_or("no stdout")?);
+        Ok(Self { child, out })
+    }
+
+    /// Best matches first, as (index into shots, score).
+    fn query(&mut self, q: &str) -> Result<Vec<(usize, f32)>, String> {
+        let stdin = self.child.stdin.as_mut().ok_or("no stdin")?;
+        writeln!(stdin, "{}", q.replace('\n', " ")).map_err(|e| format!("search helper stopped: {e}"))?;
+        let mut line = String::new();
+        self.out.read_line(&mut line).map_err(|e| e.to_string())?;
+        serde_json::from_str(&line).map_err(|_| "search helper stopped (is uv installed?)".into())
+    }
+}
+
+impl Drop for Search {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+    }
+}
+
 struct App {
     shots: Vec<Shot>,
+    json: String,
+    search: Option<Search>,
+    /// Some while the search prompt is open.
+    typing: Option<String>,
+    /// Last search: its query and hits; the list then shows only these.
+    hits: Option<(String, Vec<(usize, f32)>)>,
     engine: String,
     list: ListState,
     scroll: u16,
@@ -85,6 +135,36 @@ struct App {
 }
 
 impl App {
+    /// Shot indices the list shows: search hits, or all.
+    fn visible(&self) -> Vec<usize> {
+        match &self.hits {
+            Some((_, h)) => h.iter().map(|&(i, _)| i).collect(),
+            None => (0..self.shots.len()).collect(),
+        }
+    }
+
+    fn run_search(&mut self, q: String) {
+        if self.search.is_none() {
+            match Search::start(&self.json) {
+                Ok(s) => self.search = Some(s),
+                Err(e) => return self.status = Some((e, DANGER)),
+            }
+        }
+        // shortcut: blocks the UI while it runs (~10 s for the first search, which loads the model)
+        match self.search.as_mut().map(|s| s.query(&q)) {
+            Some(Ok(h)) if !h.is_empty() => {
+                self.hits = Some((q, h));
+                self.select(0);
+            }
+            Some(Ok(_)) => self.status = Some(("No screenshot with text to search.".into(), MUTED)),
+            Some(Err(e)) => {
+                self.search = None; // start it again next time
+                self.status = Some((e, DANGER));
+            }
+            None => {}
+        }
+    }
+
     fn select(&mut self, i: usize) {
         self.list.select(Some(i));
         self.scroll = 0;
@@ -103,8 +183,10 @@ impl App {
             .map(|img| self.picker.new_resize_protocol(img));
     }
 
+    /// Index into `shots` of the selected list row.
     fn current(&self) -> usize {
-        self.list.selected().unwrap_or(0)
+        let row = self.list.selected().unwrap_or(0);
+        self.hits.as_ref().map_or(row, |(_, h)| h[row].0)
     }
 
     /// Move the current photo to Recently Deleted. The JSON file is never written by this app,
@@ -137,6 +219,7 @@ impl App {
         f.render_widget(Line::from(vec!["◆ ".fg(ACCENT), "Shotsift".fg(TEXT).bold()]), header);
         let name = Path::new(&shot.file).file_name().map_or(shot.file.clone(), |n| n.to_string_lossy().into());
         let chips = [
+            self.hits.as_ref().map(|(q, h)| chip(format!("search · {q} · {} hits", h.len()), GOOD)),
             Some(chip(format!("{} / {}", i + 1, self.shots.len()), TEXT)),
             Some(chip(shot.detected_by.clone(), INFO)),
             (!self.engine.is_empty()).then(|| chip(format!("ocr · {}", self.engine), ACCENT)),
@@ -153,17 +236,18 @@ impl App {
 
         // List: dim index, label; selection is a raised pill with an accent bar.
         let items: Vec<Line> = self
-            .shots
-            .iter()
-            .enumerate()
-            .map(|(n, s)| {
+            .visible()
+            .into_iter()
+            .map(|n| {
+                let s = &self.shots[n];
                 let text = Span::raw(label(s));
                 let text = if s.in_photos == Some(false) { text.fg(MUTED).crossed_out() } else { text };
                 Line::from(vec![format!("{:>2}  ", n + 1).fg(MUTED), text])
             })
             .collect();
+        let title = if self.hits.is_some() { "Search results" } else { "Screenshots" };
         let list = List::new(items)
-            .block(card("Screenshots", Some(ACCENT)).padding(Padding::new(0, 1, 1, 0)))
+            .block(card(title, Some(ACCENT)).padding(Padding::new(0, 1, 1, 0)))
             .highlight_symbol(Line::from(" ▍").fg(ACCENT))
             .repeat_highlight_symbol(false)
             .highlight_style(Style::new().bg(RAISED).fg(TEXT).bold());
@@ -205,18 +289,24 @@ impl App {
         let bar = Scrollbar::default().begin_symbol(None).end_symbol(None).thumb_style(ACCENT).track_style(Style::new().fg(RIM));
         f.render_stateful_widget(bar, right.inner(Margin::new(0, 2)), &mut sb);
 
-        // Footer: last action's result if any, else keycaps.
-        if let Some((msg, color)) = &self.status {
+        // Footer: search prompt, else last action's result, else keycaps.
+        if let Some(q) = &self.typing {
+            let prompt = vec![chip("/".into(), ACCENT), " Search by meaning: ".fg(MUTED), q.as_str().fg(TEXT).bold(), "▏".fg(ACCENT),
+                "    Enter search · Esc cancel".fg(MUTED)];
+            f.render_widget(Line::from(prompt).centered(), footer);
+        } else if let Some((msg, color)) = &self.status {
             f.render_widget(Line::from(msg.as_str()).fg(*color).bold().centered(), footer);
         } else {
             let hints = [
                 ("↑↓", "move"),
                 ("g G", "first · last"),
                 ("PgUp PgDn", "scroll"),
+                ("/", "search"),
                 ("o", "open in Preview"),
                 ("d", "delete from Photos"),
                 ("q", "quit"),
             ];
+            let hints = if self.hits.is_some() { [&hints[..], &[("Esc", "all screenshots")]].concat() } else { hints.to_vec() };
             let spans: Vec<Span> =
                 hints.iter().flat_map(|(k, d)| [chip(k.to_string(), TEXT), format!(" {d}    ").fg(MUTED)]).collect();
             f.render_widget(Line::from(spans).centered(), footer);
@@ -254,6 +344,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         shot.in_photos = state;
     }
     let mut app = App {
+        json: path,
+        search: None,
+        typing: None,
+        hits: None,
         image_for: None,
         confirm_delete: false,
         status: None,
@@ -277,8 +371,24 @@ fn main() -> Result<(), Box<dyn Error>> {
             if key.kind != KeyEventKind::Press {
                 continue;
             }
-            let (i, last) = (app.current(), app.shots.len() - 1);
+            let (row, last, i) = (app.list.selected().unwrap_or(0), app.visible().len() - 1, app.current());
             app.status = None;
+            if let Some(q) = app.typing.as_mut() {
+                match key.code {
+                    KeyCode::Enter if !q.trim().is_empty() => {
+                        let q = app.typing.take().unwrap_or_default();
+                        app.status = Some(("Searching… the first search loads the model (about 10 s)".into(), INFO));
+                        terminal.draw(|f| app.draw(f))?;
+                        app.status = None;
+                        app.run_search(q.trim().to_string());
+                    }
+                    KeyCode::Esc => app.typing = None,
+                    KeyCode::Backspace => _ = q.pop(),
+                    KeyCode::Char(c) => q.push(c),
+                    _ => {}
+                }
+                continue;
+            }
             if app.confirm_delete {
                 app.confirm_delete = false;
                 if key.code == KeyCode::Char('y') {
@@ -288,9 +398,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                 continue;
             }
             match key.code {
+                KeyCode::Esc if app.hits.is_some() => {
+                    app.hits = None;
+                    app.select(i); // back to the full list, on the same screenshot
+                }
                 KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
-                KeyCode::Down | KeyCode::Char('j') if i < last => app.select(i + 1),
-                KeyCode::Up | KeyCode::Char('k') if i > 0 => app.select(i - 1),
+                KeyCode::Char('/') => app.typing = Some(String::new()),
+                KeyCode::Down | KeyCode::Char('j') if row < last => app.select(row + 1),
+                KeyCode::Up | KeyCode::Char('k') if row > 0 => app.select(row - 1),
                 KeyCode::Home | KeyCode::Char('g') => app.select(0),
                 KeyCode::End | KeyCode::Char('G') => app.select(last),
                 KeyCode::PageDown | KeyCode::Char(' ') => app.scroll = app.scroll.saturating_add(10),
